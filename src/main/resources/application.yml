@@ -27,10 +27,20 @@ funding-validator:
     # How long after the validator starts old copies are first removed, and how long between each time after that.
     first-removal-after: 1m
     removed-every: 6h
+  checks:
+    # How long after the validator starts it first looks for a check to do, and how long after each one ends.
+    first-looked-for-after: 5s
+    looked-for-every: 2s
 
 spring:
   application:
     name: bus-finding-funding-validator
+
+  # One for the checks, which can take minutes each, and one for the other tasks the validator runs by itself.
+  task:
+    scheduling:
+      pool:
+        size: 2
 
   # How long requests in progress are given to finish when the validator is asked to stop. Heroku stops it
   # outright after 30 seconds.

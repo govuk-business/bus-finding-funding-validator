@@ -53,11 +53,12 @@ public final class PageReader {
     /**
      * Reads a page. A page that cannot be read gives a result that says why.
      *
-     * @throws IllegalStateException if there is no contact address to give to the site
+     * @throws NoSiteContactException if there is no contact address to give to the site
+     * @throws FetchStoppedException if the validator is stopping
      */
     public PageReading read(String address) {
         if (!site.hasContact()) {
-            throw new IllegalStateException("SITE_CONTACT is not set, so no page can be fetched");
+            throw new NoSiteContactException();
         }
         var attempt = new Attempt(Deadline.in(limits.whole()));
         try {

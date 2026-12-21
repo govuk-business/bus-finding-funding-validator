@@ -56,7 +56,7 @@ class PageFetchServiceTest extends IntegrationTestBase {
 
     @BeforeEach
     void start() {
-        repository.deleteAll();
+        repository.deleteAllInBatch();
         site = new StandInSite();
         client = site.client("https://www.example.org/contact", PageLimits.USUAL);
         service = new PageFetchService(new PageReader(client, PageLimits.USUAL), repository);

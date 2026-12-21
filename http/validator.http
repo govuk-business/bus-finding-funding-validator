@@ -46,5 +46,42 @@ Authorization: Bearer {{token}}
     });
 %}
 
+### Ask for a page to be checked. Needs a token that can write: scripts/local-token.sh --write
+POST {{baseUrl}}/v1/checks
+Authorization: Bearer {{token}}
+X-Requested-By: team-1
+Content-Type: application/json
+
+{"address": "https://www.example.org/"}
+
+> {%
+    client.test("The check is accepted, or is already under way", () => {
+        client.assert([200, 202].includes(response.status), "status " + response.status);
+        client.global.set("check", response.body.id);
+    });
+%}
+
+### How that check is getting on
+GET {{baseUrl}}/v1/checks/{{check}}
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The check has a state", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.state !== undefined, "no state");
+    });
+%}
+
+### The latest checks, newest first
+GET {{baseUrl}}/v1/checks
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The checks are listed", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(Array.isArray(response.body.checks), "no list");
+    });
+%}
+
 ### The OpenAPI specification. Needs no token
 GET {{baseUrl}}/openapi.json

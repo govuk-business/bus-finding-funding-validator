@@ -46,6 +46,8 @@ public final class SiteClient implements AutoCloseable {
     private final PageLimits limits;
     private final SitePace pace = new SitePace();
     private final CloseableHttpClient client;
+    // Set before connections are closed, so that a request this ends is not taken for a failure of the site.
+    private volatile boolean closed;
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().name("page-timer").daemon().factory());
 
@@ -114,11 +116,12 @@ public final class SiteClient implements AutoCloseable {
      * @throws UnknownHostException if there is no such site
      * @throws SocketTimeoutException if it took too long
      * @throws IOException if the site could not be reached
+     * @throws FetchStoppedException if the validator is stopping
      */
     Reply get(URI address, String accept, Wanted wanted, int mostBytes, Duration gap, Deadline deadline)
             throws IOException {
         try {
-            Reply reply = getOnce(address, accept, wanted, mostBytes, gap, deadline);
+            Reply reply = getUnlessStopping(address, accept, wanted, mostBytes, gap, deadline);
             if (reply.status() < 500 || !hasTimeToRetry(deadline)) {
                 return reply;
             }
@@ -130,7 +133,20 @@ public final class SiteClient implements AutoCloseable {
             }
         }
         deadline.pause(limits.pauseBeforeRetry());
-        return getOnce(address, accept, wanted, mostBytes, gap, deadline);
+        return getUnlessStopping(address, accept, wanted, mostBytes, gap, deadline);
+    }
+
+    private Reply getUnlessStopping(
+            URI address, String accept, Wanted wanted, int mostBytes, Duration gap, Deadline deadline)
+            throws IOException {
+        try {
+            return getOnce(address, accept, wanted, mostBytes, gap, deadline);
+        } catch (IOException | RuntimeException e) {
+            if (closed || Thread.currentThread().isInterrupted()) {
+                throw new FetchStoppedException(e);
+            }
+            throw e;
+        }
     }
 
     private boolean hasTimeToRetry(Deadline deadline) {
@@ -199,6 +215,7 @@ public final class SiteClient implements AutoCloseable {
 
     @Override
     public void close() throws IOException {
+        closed = true;
         timer.shutdownNow();
         client.close();
     }

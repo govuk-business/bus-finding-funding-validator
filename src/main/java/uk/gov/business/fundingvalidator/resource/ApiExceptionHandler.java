@@ -15,6 +15,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import uk.gov.business.fundingvalidator.dto.Problem;
+import uk.gov.business.fundingvalidator.service.AddressNotAcceptedException;
+import uk.gov.business.fundingvalidator.service.ApiException;
+import uk.gov.business.fundingvalidator.service.CheckNotFoundException;
+import uk.gov.business.fundingvalidator.service.PersonNotGivenException;
+import uk.gov.business.fundingvalidator.service.TooManyChecksException;
 
 /**
  * Turns errors into responses in the RFC 9457 problem format.
@@ -29,6 +34,28 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final String UNEXPECTED_TITLE = "Sorry, there is a problem with the funding validator";
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    /**
+     * An error in the request. {@link ApiException} is a closed list, so the compiler checks that every
+     * error on it is given a response here.
+     */
+    @ExceptionHandler(ApiException.class)
+    public ResponseEntity<Problem> handleApiException(ApiException e) {
+        return switch (e) {
+            case AddressNotAcceptedException _ ->
+                problem(HttpStatus.BAD_REQUEST, "Address not accepted", e.getMessage());
+            case CheckNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Check not found", e.getMessage());
+            case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
+            case TooManyChecksException tooMany ->
+                ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                        // In whole seconds, and never too few.
+                        .header(
+                                HttpHeaders.RETRY_AFTER,
+                                String.valueOf(tooMany.getWait().toSeconds() + 1))
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .body(new Problem(HttpStatus.TOO_MANY_REQUESTS, "Too many checks", e.getMessage()));
+        };
+    }
 
     /**
      * A caller who is not allowed is not answered here. The exception is passed on to Spring Security, which

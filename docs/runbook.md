@@ -25,6 +25,16 @@ A line that starts `Fetched a page` gives the outcome of a fetch and the identif
 
 `Old copies of pages could not be removed` means a removal failed. It is tried again every six hours. If it goes on, copies are being kept for longer than was agreed.
 
+`Checked a page`, `A page will be tried again` and `Could not check a page` each give the identifier of the check in the `checks` table, and the last two say why.
+
+`A check could not be started, or what came of it could not be recorded` usually means the database could not be reached. The check is started again by itself.
+
+## Checks are not ending
+
+- Every check is `waiting`: the worker has stopped, or the validator has. Look for errors in the log, and restart the validator. No check is lost.
+- One check is `being-checked` for more than two minutes: the validator stopped part way through it. It is started again three minutes after it was last started, up to five times in all.
+- Every check ends with `fetching-not-set-up`: `SITE_CONTACT` is not set. Set it, and ask for the checks again.
+
 ## Pages are not being fetched
 
 - `SITE_CONTACT is not set` means just that. Set it to the agreed contact address.

@@ -2,7 +2,7 @@
 
 A service that will read a web page about a funding scheme, pick out the scheme's details and prepare a draft for a person to review in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin). It suggests, and a person decides: it never changes the published list of schemes. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. So far it has the service itself, and the part that [fetches a page and keeps a copy](#fetching-a-page). Nothing asks it to fetch a page yet: the endpoint for that is the next part. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is a prototype. So far it takes [requests to check a page](#checks), and [fetches the page and keeps a copy](#fetching-a-page) in the background. It does not read a scheme's details from the copy yet: that is the next part. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 It is written in Java 25 and [Spring Boot](https://spring.io/projects/spring-boot), with the structure and conventions of the [funding data API](https://github.com/govuk-business/bus-finding-funding-api).
 
@@ -16,7 +16,8 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 
 | Path | Purpose |
 | ---- | ------- |
-| `/openapi.json` | The OpenAPI 3.1 specification, produced from the code. It has no endpoints in it yet |
+| `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
+| `/v1/checks` | Ask for a page to be checked, and see how checks are getting on. See [Checks](#checks) |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |
 | `/health` | Health check that returns status 200 with `"status":"UP"`, or status 503 if the database cannot be reached. `/health/liveness` and `/health/readiness` are also there for a platform that wants them |
@@ -32,7 +33,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: fetching a page and recording what came of it, and removing old copies |
+| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
 | `src/main/java/.../jpa` | The classes that map the database's tables, and in `jpa/repository` those that read and write them |
 | `src/main/java/.../dto` | The published format of requests and responses |
@@ -106,6 +107,48 @@ scripts/issue-token.sh --client funding-admin --role FUNDING_VALIDATOR__RW --day
 
 Treat a token as a password. It cannot be withdrawn before it expires, other than by removing the public key that checks it.
 
+## Checks
+
+A check is one page that a member of staff has asked for. The Funding admin asks for it, and the validator does the work in the background.
+
+| Request | Role | What it does |
+| ------- | ---- | ------------ |
+| `POST /v1/checks` | `FUNDING_VALIDATOR__RW` | Asks for a page to be checked. Answers at once with status 202 and the check |
+| `GET /v1/checks/{id}` | `FUNDING_VALIDATOR__RO` | One check, and how it is getting on |
+| `GET /v1/checks` | `FUNDING_VALIDATOR__RO` | The latest 100 checks, newest first |
+
+For example, on a laptop:
+
+```sh
+curl --request POST http://localhost:8081/v1/checks \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --header "X-Requested-By: team-1" --json '{"address": "https://www.example.org/"}'
+```
+
+- **Who asked** goes in the `X-Requested-By` header. It is the short reference the person has in the Funding admin's list of staff, never their email address. We are not approved to hold staff email addresses outside our own AWS account, so anything but a short reference is refused, by the database as well.
+- **The address** must be a secure web address. Any other is refused at once, with a reason that can be shown to the person. Where it leads is checked when the page is fetched.
+- **The same address** is not checked twice at once. If it is already waiting or being checked, the answer is that check, with status 200.
+- **One person** can ask for 30 checks in an hour. After that the answer is status 429, and `Retry-After` says how long to wait.
+
+| State | What it means |
+| ----- | ------------- |
+| `waiting` | It has not been started, or it will be tried again |
+| `being-checked` | The page is being fetched |
+| `ready-for-review` | The page has been read. There is no draft to review yet: that comes with [FF-254](https://gov-uk.atlassian.net/browse/FF-254) |
+| `could-not-be-checked` | It has ended without the page being read. `reason` says why |
+
+The reason is one of the [outcomes of fetching a page](#fetching-a-page), or one of these:
+
+| Reason | What it means |
+| ------ | ------------- |
+| `fetching-not-set-up` | `SITE_CONTACT` is not set, so no page is fetched |
+| `interrupted` | The check was started five times without ending, because the validator kept stopping |
+| `validator-failed` | There was an error in the validator. Its log has the details |
+
+Checks are done one after another, so no site is read for two at once. After `timed-out`, `site-failed` or `validator-failed`, a page is tried again a minute later, and again five minutes after that. After any other reason it is not, because the answer would be the same. A check that was under way when the validator stopped is started again, three minutes after it was last started. That counts as one of its tries.
+
+A second page cannot be added to a draft yet, because there are no drafts.
+
 ## Fetching a page
 
 `PageFetchService` fetches one page and records what came of it. It is careful in four ways.
@@ -168,7 +211,7 @@ Then go to http://localhost:8081/docs. A one-off container first runs the releas
 
 There are two images, built from the same files: `web` is the service, and `release` runs the release step and stops. They hold only the Java runtime and the service, and run as a user that cannot change their files.
 
-## Checks
+## Build and tests
 
 | Command | What it does |
 | ------- | ------------ |
@@ -184,6 +227,7 @@ The validator has a database of its own, which no other service reads or writes.
 
 | Table | What it holds |
 | ----- | ------------- |
+| `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.

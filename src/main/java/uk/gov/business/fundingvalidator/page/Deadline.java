@@ -22,9 +22,8 @@ record Deadline(long nanoTime) {
         try {
             Thread.sleep(time);
         } catch (InterruptedException e) {
-            // The validator is stopping. That says nothing about the page, so it is not a result to record.
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Stopped while waiting to fetch a page", e);
+            throw new FetchStoppedException(e);
         }
     }
 }

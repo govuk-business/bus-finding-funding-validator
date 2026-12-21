@@ -41,13 +41,21 @@ It is ready when it prints `Started FundingValidator`.
 
 ## 4. Call it
 
-There are no endpoints yet, so check that it is healthy and that it knows your token. In a second terminal, in the same folder:
+Check that it is healthy and that it knows your token. In a second terminal, in the same folder:
 
 | Request | What you should see |
 | ------- | ------------------- |
 | `curl http://localhost:8081/health` | `"status":"UP"` |
 | `curl http://localhost:8081/v1/no-such-path` | Status 401, "Token required" |
 | `curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8081/v1/no-such-path` | Status 404, "Not found": the token was accepted |
+
+Then ask it to check a page, with the example in the [README](../README.md#checks), and see how it got on:
+
+```sh
+curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8081/v1/checks
+```
+
+The check ends with `fetching-not-set-up`, unless you started the validator with `SITE_CONTACT` set to an address where the owner of a site can reach you. Only do that to read a real page, and choose the page with care: it is someone else's site.
 
 The documentation page is at http://localhost:8081/docs.
 
