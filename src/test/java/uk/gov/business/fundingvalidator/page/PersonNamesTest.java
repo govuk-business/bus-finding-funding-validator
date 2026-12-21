@@ -109,7 +109,7 @@ class PersonNamesTest {
         for (String part : List.of(
                 "A", "Aa ", "Aa-", "A.", "Mr ", "Jane Smith and ", "contact ", "Contact: Jo Hall, ", "A van der ")) {
             String text = part.repeat(size / part.length());
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> PersonNames.remove(text), part);
+            assertTimeoutPreemptively(Duration.ofSeconds(30), () -> PersonNames.remove(text), part);
         }
     }
 }

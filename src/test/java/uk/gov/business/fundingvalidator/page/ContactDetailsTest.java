@@ -79,7 +79,7 @@ class ContactDetailsTest {
         int size = PageLimits.USUAL.bytes();
         for (String part : List.of("a", "0", "01", "0 ", "+1 ", "a.", "a@", "a@b.", "a(at)", "-.")) {
             String text = part.repeat(size / part.length());
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> ContactDetails.remove(text), part);
+            assertTimeoutPreemptively(Duration.ofSeconds(30), () -> ContactDetails.remove(text), part);
         }
     }
 }

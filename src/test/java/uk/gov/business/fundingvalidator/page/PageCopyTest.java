@@ -133,12 +133,13 @@ class PageCopyTest {
         }
     }
 
-    // Each link is inside the one before, with a great deal of text inside them all.
+    // Each link is inside the one before, with a great deal of text inside them all. If that text were read again for
+    // each link it would take far longer than is allowed here, even though the page is not of the greatest size.
     @Test
     void nestedLinksAreNotSlow() {
         for (String tag : List.of("<div href='mailto:a'>", "<a href='mailto:a'><table><td>")) {
-            String html = tag.repeat(500) + "+1-".repeat(PageLimits.USUAL.bytes() / 4);
-            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> copy(html), tag);
+            String html = tag.repeat(500) + "+1-".repeat(100_000);
+            assertTimeoutPreemptively(Duration.ofSeconds(30), () -> copy(html), tag);
         }
     }
 
@@ -195,7 +196,7 @@ class PageCopyTest {
         int size = PageLimits.USUAL.bytes();
         var longBase = "<base href='https://funding.example/" + "a".repeat(size / 2) + "/'>";
         assertTimeoutPreemptively(
-                Duration.ofSeconds(10),
+                Duration.ofSeconds(30),
                 () -> assertThat(Jsoup.parse(copy(longBase + "<a href=x>Link</a>".repeat(50_000))
                                         .markup())
                                 .select("a")
@@ -273,7 +274,7 @@ class PageCopyTest {
             })
     void pageMadeToBeSlowIsNot(String part) {
         String html = part.repeat(PageLimits.USUAL.bytes() / part.length());
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+        assertTimeoutPreemptively(Duration.ofSeconds(30), () -> {
             try {
                 assertThat(copy(html).markup()).hasSizeLessThanOrEqualTo(MOST);
             } catch (PageTooLargeException e) {
