@@ -12,7 +12,7 @@ A request passes through three layers, each in its own package under `uk.gov.bus
 | `service` | The rules. Marked `@Transactional(readOnly = true)`, with `@Transactional` on any method that changes data |
 | `jpa` | The classes that map the database's tables. `jpa/repository` holds those that read and write them |
 
-Alongside them, `dto` holds the published format of requests and responses, `constants` the fixed lists and role names, and `config` the Spring configuration.
+Alongside them, `page` reads pages from outside sites. It knows nothing of the database, and every connection to an outside site is made through its `SiteClient`. `dto` holds the published format of requests and responses, `constants` the fixed lists and role names, and `config` the Spring configuration.
 
 ## Adding an endpoint
 
@@ -25,13 +25,13 @@ Alongside them, `dto` holds the published format of requests and responses, `con
 
 - Add a Flyway file to `src/main/resources/db/migration`, named `V<next number>__<what_it_does>.sql`. Never change one that has been merged.
 - A migration must still work with the code that was live before it. Add tables and columns rather than renaming or removing them.
-- With the first migration, set `spring.flyway.fail-on-missing-locations` to `true` in `application.yml`, so that a missing folder stops the release step. Until then Flyway warns that it found no migrations.
 - Never let Hibernate change the database. `ddl-auto` is `none`.
 
 ## Tests
 
 - The tests need Docker, because they start a real Postgres database.
 - `TestOnlyResource` is an endpoint that exists only in the tests. It is for checking what every endpoint relies on, such as tokens and headers. Test a real endpoint through the endpoint itself.
+- The tests never call a real site. `StandInSite` is a website on your own machine that stands in for one.
 - `JwtAuthorisationHelper` signs tokens. To check a token is refused, change one thing about a good one, for example `token().issuer("someone-else").sign()`.
 
 ## Code style
@@ -45,11 +45,14 @@ Alongside them, `dto` holds the published format of requests and responses, `con
 
 - The validator holds only public keys. A private key is never in the repository.
 - Never log a token, what was sent in a request, or anything about a person.
+- A copy of a page can still have people's names in it. `PersonNames` finds only those the page labels. If a site shows names in another regular way, add that to `PersonNames` with a test. Use made-up names in tests, from more than one culture.
 - Do not add a setting, a profile or a test shortcut that turns the token check or the write key check off.
 
 ## What is different here
 
 - **It has its own key pairs, token audience and roles.** Nothing is shared with the funding data API.
+- **It reads pages written by other people.** Never connect to an outside address in any other way than through `SiteClient`, and never relax `PublicAddressResolver` for a test or a laptop. Never show a copy of a page to a person as a web page: it came from outside.
+- **Never hold a transaction open while fetching a page.** It can take minutes, and there are few database connections.
 - **Its database is private.** No other service reads or writes it, so its tables can change without anyone else's agreement.
 - **It never writes to the funding data API.** The Funding admin publishes a scheme once a person has approved it.
 

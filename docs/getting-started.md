@@ -41,7 +41,7 @@ It is ready when it prints `Started FundingValidator`.
 
 ## 4. Call it
 
-There are no endpoints for funding pages yet, so check that it is healthy and that it knows your token. In a second terminal, in the same folder:
+There are no endpoints yet, so check that it is healthy and that it knows your token. In a second terminal, in the same folder:
 
 | Request | What you should see |
 | ------- | ------------------- |

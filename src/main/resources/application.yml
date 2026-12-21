@@ -18,6 +18,15 @@ funding-validator:
     write-keys: ${TOKEN_WRITE_KEYS:}
     issuer: ${TOKEN_ISSUER:govuk-business}
     audience: ${TOKEN_AUDIENCE:funding-validator}
+  pages:
+    # How the owner of a site can reach us: a secure web address or an email address. It is sent with every request
+    # for a page. No page is fetched until it is set.
+    contact: ${SITE_CONTACT:}
+    # How long the copy of a page is kept. What is removed cannot be put back.
+    copies-kept-for: ${PAGE_COPIES_KEPT_FOR:P90D}
+    # How long after the validator starts old copies are first removed, and how long between each time after that.
+    first-removal-after: 1m
+    removed-every: 6h
 
 spring:
   application:
@@ -49,6 +58,8 @@ spring:
   flyway:
     enabled: false
     locations: classpath:db/migration
+    # A missing folder stops the release step, rather than leaving the database as it was.
+    fail-on-missing-locations: true
 
 server:
   port: ${PORT:8080}
