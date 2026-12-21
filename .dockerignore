@@ -1,0 +1,10 @@
+# Only the files the image is built from. Everything else stays out,
+# including keys, .env files, build output and the git history.
+*
+!gradlew
+!gradle
+!settings.gradle
+!build.gradle
+!gradle.properties
+!.editorconfig
+!src/main

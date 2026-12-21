@@ -1,0 +1,86 @@
+package uk.gov.business.fundingvalidator.resource;
+
+import java.util.Locale;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import uk.gov.business.fundingvalidator.dto.Problem;
+
+/**
+ * Turns errors into responses in the RFC 9457 problem format.
+ *
+ * <p>Spring raises some errors itself before a request reaches an endpoint: a path or a method the validator does
+ * not have, a response format it cannot send, a request body it cannot read.
+ * {@link ResponseEntityExceptionHandler} gives each its proper status, and this class puts them into our
+ * format. Without it they would all be reported as status 500, as if the validator had failed.
+ */
+@RestControllerAdvice
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+
+    private static final String UNEXPECTED_TITLE = "Sorry, there is a problem with the funding validator";
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    /**
+     * A caller who is not allowed is not answered here. The exception is passed on to Spring Security, which
+     * answers in {@code ResourceServerConfiguration}: status 403 for a token without the role, and 401 for no
+     * token. So every refusal is written in one place. Without this method, the catch-all below would report
+     * it as a failure of the validator.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public void leaveToSpringSecurity(AccessDeniedException e) {
+        throw e;
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Problem> handleUnexpected(Exception e) {
+        log.error("Unexpected error", e);
+        return problem(HttpStatus.INTERNAL_SERVER_ERROR, UNEXPECTED_TITLE, null);
+    }
+
+    // An error Spring raised itself. Only a failure of the validator is logged as an error.
+    @Override
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(
+            Exception e, @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        if (statusCode.is5xxServerError()) {
+            log.error("Unexpected error", e);
+        }
+        return super.handleExceptionInternal(e, body, headers, statusCode, request);
+    }
+
+    // Replaces Spring's own problem response with ours. The headers are kept: they say which methods or
+    // formats the validator does have.
+    @Override
+    protected ResponseEntity<Object> createResponseEntity(
+            @Nullable Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        var status = HttpStatus.valueOf(statusCode.value());
+        return ResponseEntity.status(status)
+                .headers(headers)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new Problem(status, title(status)));
+    }
+
+    // The status's own name, as a sentence: "Not found", "Method not allowed", "Not acceptable".
+    private static String title(HttpStatus status) {
+        if (status.is5xxServerError()) {
+            return UNEXPECTED_TITLE;
+        }
+        String name = status.getReasonPhrase().toLowerCase(Locale.ROOT);
+        return name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
+    }
+
+    private static ResponseEntity<Problem> problem(HttpStatus status, String title, @Nullable String detail) {
+        return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(new Problem(status, title, detail));
+    }
+}

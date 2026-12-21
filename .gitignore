@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# Editors
+.idea/
+*.iml
+*.iws
+.vscode/
+.DS_Store
+
+# Settings and keys must never be committed. scripts/create-key.sh puts keys in local/
+.env
+.env.*
+*.pem
+*.key
+local/
+
+# Logs
+*.log
+
+# Tokens saved by scripts/local-token.sh for the requests in http/
+*.private.env.json

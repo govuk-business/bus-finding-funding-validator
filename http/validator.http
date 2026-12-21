@@ -1,0 +1,50 @@
+# Requests for the funding validator, for IntelliJ's HTTP Client.
+#
+# 1. Get a token: scripts/local-token.sh. It saves the token in
+#    http-client.private.env.json, which git ignores, as the variable "token".
+# 2. Open this file in IntelliJ, choose the environment "local" at the top of
+#    the editor, and run a request with the arrow beside it.
+#
+# Each request checks its own answer. See http/README.md.
+
+### Health check. Needs no token
+GET {{baseUrl}}/health
+
+> {%
+    client.test("The validator is running and can reach its database", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.status === "UP", "status is " + response.body.status);
+    });
+%}
+
+### Build details: which commit is running. Needs no token
+GET {{baseUrl}}/info
+
+> {%
+    client.test("Build details are given", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.app["git-ref"] !== undefined, "no git-ref");
+    });
+%}
+
+### No token: status 401, whether or not the path exists
+GET {{baseUrl}}/v1/no-such-path
+
+> {%
+    client.test("A request without a token is refused", () => {
+        client.assert(response.status === 401, "status " + response.status);
+    });
+%}
+
+### With a token, a path that does not exist: status 404
+GET {{baseUrl}}/v1/no-such-path
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The token is accepted", () => {
+        client.assert(response.status === 404, "status " + response.status + ". Was the validator started with your key?");
+    });
+%}
+
+### The OpenAPI specification. Needs no token
+GET {{baseUrl}}/openapi.json

@@ -1,0 +1,20 @@
+# For running on a developer's computer, with the database in compose.yaml:
+#
+#   ./gradlew bootRun --args='--spring.profiles.active=dev'
+#
+# Migrations run when the validator starts, the local database does not use encryption, and logs are plain lines
+# rather than JSON, which are easier to read in a terminal. LOG_FORMAT=ecs shows the JSON instead. It listens on
+# port 8081, so that it can run beside the funding data API, which uses 8080.
+DATABASE_SSL_MODE: disable
+
+server:
+  port: ${PORT:8081}
+
+spring:
+  flyway:
+    enabled: true
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}

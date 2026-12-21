@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Keep the images on the same major version of Java as .java-version
+      # and the toolchain in build.gradle. Upgrade them together.
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]

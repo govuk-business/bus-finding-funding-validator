@@ -1,0 +1,97 @@
+# All settings come from environment variables, so the validator can move between
+# hosting platforms without code changes. See "Settings" in README.md.
+
+info.app:
+  name: Funding validator
+  build-number: ${BUILD_NUMBER:local}
+  git-ref: ${GIT_REF:local}
+  git-branch: ${GIT_BRANCH:local}
+
+funding-validator:
+  # Refuses plain HTTP requests. Set to true wherever the validator is hosted.
+  https-only: ${HTTPS_ONLY:false}
+  token:
+    # The validator does not start without the public key, so it is never left open by mistake.
+    public-key: ${TOKEN_PUBLIC_KEY:}
+    # The fingerprints of the public keys that may carry the write role. With none, no token can change
+    # anything. There is no setting that turns this check off.
+    write-keys: ${TOKEN_WRITE_KEYS:}
+    issuer: ${TOKEN_ISSUER:govuk-business}
+    audience: ${TOKEN_AUDIENCE:funding-validator}
+
+spring:
+  application:
+    name: bus-finding-funding-validator
+
+  # How long requests in progress are given to finish when the validator is asked to stop. Heroku stops it
+  # outright after 30 seconds.
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+  datasource:
+    # On Heroku these come from DATABASE_URL, which is split into its parts when the validator starts.
+    url: jdbc:postgresql://${DATABASE_HOST:localhost}:${DATABASE_PORT:5434}/${DATABASE_NAME:validator}?sslmode=${DATABASE_SSL_MODE:require}
+    username: ${DATABASE_USERNAME:validator}
+    password: ${DATABASE_PASSWORD:validator}
+    hikari:
+      pool-name: funding-validator
+      maximum-pool-size: ${DATABASE_POOL_SIZE:5}
+      connection-timeout: 5000
+
+  # The database is changed only by the migrations, never from the mapping classes, and a request holds a
+  # database connection only while a service is working.
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+
+  # Migrations run in the release step, not when the validator starts. See application-release.yml.
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+  error:
+    whitelabel:
+      enabled: false
+
+# Logs are written as JSON in the Elastic Common Schema, one object to a line, so a log service can search them
+# by field. LOG_FORMAT can choose another of Spring Boot's formats. The dev profile writes plain lines instead.
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+    ecs:
+      service:
+        version: ${BUILD_NUMBER:local}
+
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health, info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+springdoc:
+  # A property marked @Nullable in the code is described in the specification as one that can have no value.
+  model-converters:
+    java-nullable-property-customizer:
+      enabled: true
+  api-docs:
+    path: /openapi.json
+    version: openapi_3_1
+  swagger-ui:
+    path: /docs
+    url: /openapi.json
+    # Stops Swagger UI sending the specification's address to its online validator.
+    validator-url: none

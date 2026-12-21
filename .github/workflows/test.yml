@@ -1,0 +1,87 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# All jobs use Ubuntu 26.04, rather than ubuntu-latest, so the version only
+# changes when we change it.
+
+jobs:
+  # Checks the code style, builds the validator and runs the tests. The tests start
+  # their own Postgres database in Docker.
+  test:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version-file: .java-version
+
+      # Also checks the Gradle wrapper in the repository is a genuine one.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      # The code style.
+      - run: ./gradlew spotlessCheck
+
+      - run: ./gradlew build
+
+      - name: Keep the test report
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report
+          path: build/reports/tests/test
+          retention-days: 7
+
+  # Builds the container images, runs the release step and the validator with
+  # compose.yaml, and checks it accepts a token and refuses a request without
+  # one. It has no endpoints for funding pages yet, so the check asks for a
+  # path that does not exist: 401 without a token, 404 with one. See "Run it
+  # in Docker" in README.md.
+  docker:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    env:
+      BUILD_NUMBER: ${{ github.run_number }}
+      GIT_REF: ${{ github.sha }}
+      GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # A key pair that only exists for this run.
+      - name: Make a key pair
+        run: |
+          scripts/create-key.sh
+          {
+            echo 'TOKEN_PUBLIC_KEY<<END_OF_KEY'
+            cat local/token-public.pem
+            echo 'END_OF_KEY'
+          } >> "$GITHUB_ENV"
+
+      - name: Build the images and start the validator
+        run: docker compose --profile app up --build --wait --wait-timeout 300
+
+      - name: Check a token is accepted and a request without one is refused
+        run: |
+          token="$(scripts/issue-token.sh --client github-actions --days 1)"
+          status() { curl --silent --output /dev/null --write-out '%{http_code}' "$@" http://127.0.0.1:8081/v1/no-such-path; }
+          test "$(status)" = 401
+          test "$(status --header "Authorization: Bearer $token")" = 404
+          curl --silent --fail-with-body http://127.0.0.1:8081/info | jq --exit-status --arg ref "$GIT_REF" '.app."git-ref" == $ref'
+
+      - name: Show the logs
+        if: failure()
+        run: docker compose --profile app logs
+
+      - name: Stop it
+        if: always()
+        run: docker compose --profile app down --volumes

@@ -1,0 +1,80 @@
+# A Postgres database for running the validator locally:
+#
+#   docker compose up -d --wait
+#
+# It uses port 5434, so it does not clash with the funding data API's database
+# on 5433, or another Postgres on the usual port, 5432. The tests do not use
+# it: they start their own database.
+#
+# To run the validator in a container too, built from the Dockerfile:
+#
+#   export TOKEN_PUBLIC_KEY="$(cat local/token-public.pem)"
+#   docker compose --profile app up --build
+#
+# This first runs the release step, as a deploy does: the database
+# migrations. The validator starts once it has finished. See "Run it in
+# Docker" in README.md.
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: validator
+      POSTGRES_PASSWORD: validator
+      POSTGRES_DB: validator
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "validator"]
+      interval: 2s
+      retries: 15
+
+  release:
+    profiles: [app]
+    build: &build
+      context: .
+      target: release
+      args:
+        BUILD_NUMBER: ${BUILD_NUMBER:-local}
+        GIT_REF: ${GIT_REF:-local}
+        GIT_BRANCH: ${GIT_BRANCH:-local}
+    environment: &database
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: validator
+      DATABASE_USERNAME: validator
+      DATABASE_PASSWORD: validator
+      # The local database does not use encryption.
+      DATABASE_SSL_MODE: disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  validator:
+    profiles: [app]
+    build:
+      <<: *build
+      target: web
+    environment:
+      <<: *database
+      # The public key that tokens are checked against, from your shell.
+      # Make a key pair with scripts/create-key.sh.
+      TOKEN_PUBLIC_KEY: ${TOKEN_PUBLIC_KEY:-}
+      # The fingerprints of the keys that can carry the write role. With
+      # none, no token can. To let your own key:
+      #   export TOKEN_WRITE_KEYS="$(scripts/key-fingerprint.sh local/token-public.pem)"
+      TOKEN_WRITE_KEYS: ${TOKEN_WRITE_KEYS:-}
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      release:
+        condition: service_completed_successfully
+    healthcheck:
+      # The image has no curl or wget, so this asks for /health with bash alone.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"UP\"' <&3"]
+      interval: 3s
+      retries: 40
+
+volumes:
+  postgres:
