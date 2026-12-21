@@ -21,10 +21,22 @@ It writes one line for each request, and the details of any unexpected error. Th
 
 A line that says `Refused a token that carries the write role` means a token was signed with a key that is not allowed to carry it. `labels.key_fingerprint` says whose key it was.
 
+A line that starts `Fetched a page` gives the outcome of a fetch and the identifier of its record in `page_fetches`. The address is in the record, not in the log.
+
+`Old copies of pages could not be removed` means a removal failed. It is tried again every six hours. If it goes on, copies are being kept for longer than was agreed.
+
+## Pages are not being fetched
+
+- `SITE_CONTACT is not set` means just that. Set it to the agreed contact address.
+- Many fetches from one site with the outcome `forbidden-by-site` or `refused` mean that the site does not want to be read. Do not try to get round it. Speak to its owner.
+- If the owner of a site asks us to stop, stop asking for its pages, and then find out what was fetched from `page_fetches`.
+
 ## It does not start
 
 It stops as it starts, with a message that names the setting, if:
 
 - `TOKEN_PUBLIC_KEY` is missing, is not a public key or has other text in it
 - `TOKEN_WRITE_KEYS` has anything that is not a fingerprint, or the fingerprint of a key that is not in `TOKEN_PUBLIC_KEY`
+- `SITE_CONTACT` is set to something that is not a secure web address or an email address
+- `PAGE_COPIES_KEPT_FOR` is less than a day, or is not a length of time
 - `DATABASE_URL` cannot be read. The message never repeats the password
