@@ -20,7 +20,7 @@ public class OpenApiConfiguration {
     public static final String TOKEN_SECURITY_SCHEME = "token";
 
     private static final String DESCRIPTION = """
-            A proof of concept for GOV.UK Business. It is used by the Funding admin, the website where staff load and maintain funding schemes. It has no endpoints for funding pages yet.
+            A proof of concept for GOV.UK Business. It is used by the Funding admin, the website where staff load and maintain funding schemes. Ask it to check the address of a page about a funding scheme, and it fetches the page in the background. It does not prepare a draft from the page yet.
 
             You need a token. Send it in the `Authorization` header, as the word `Bearer` followed by the token. Tokens are only given to GOV.UK Business services.""";
 

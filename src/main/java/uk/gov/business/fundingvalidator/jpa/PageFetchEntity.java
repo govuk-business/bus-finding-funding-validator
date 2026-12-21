@@ -54,7 +54,8 @@ public class PageFetchEntity implements Persistable<UUID> {
         return id;
     }
 
-    // It is only ever saved when it is made, so there is no need to look for it in the database first.
+    // It is only ever saved when it is made, so there is no need to look for it in the database first. Because of this,
+    // the repository's delete and deleteAll do nothing, without saying so. deleteAllInBatch does work.
     @Override
     public boolean isNew() {
         return true;

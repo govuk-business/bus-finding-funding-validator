@@ -8,3 +8,8 @@ server:
 spring:
   flyway:
     enabled: true
+
+# The tests start each check themselves.
+funding-validator:
+  checks:
+    first-looked-for-after: 1d

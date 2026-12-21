@@ -2,6 +2,7 @@ package uk.gov.business.fundingvalidator.page;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
@@ -9,14 +10,20 @@ import org.jspecify.annotations.Nullable;
  * The rules on how an address is written. Where it leads is checked when it is connected to, by
  * {@link PublicAddressResolver}.
  */
-final class PageAddress {
+public final class PageAddress {
 
+    // In characters as it is sent, and in bytes as it is held.
     static final int LONGEST = 2048;
     private static final int HTTPS_PORT = 443;
 
     private PageAddress() {}
 
-    static URI of(String address) throws AddressNotAllowedException {
+    /**
+     * The address as it is asked for.
+     *
+     * @throws AddressNotAllowedException if it is not a secure web address, with a reason that can be shown to a person
+     */
+    public static URI of(String address) throws AddressNotAllowedException {
         return allowed(parse(address));
     }
 
@@ -49,8 +56,13 @@ final class PageAddress {
             throw new AddressNotAllowedException("The address has a port number in it");
         }
         // Put back together with nothing that is not needed. The part after "#" is never sent to a site.
-        return URI.create("https://" + address.getHost().toLowerCase(Locale.ROOT) + path(address.getRawPath())
+        var plain = URI.create("https://" + address.getHost().toLowerCase(Locale.ROOT) + path(address.getRawPath())
                 + (address.getRawQuery() == null ? "" : "?" + address.getRawQuery()));
+        // It can be longer than what was sent, which could have had spaces in it.
+        if (plain.toString().getBytes(StandardCharsets.UTF_8).length > LONGEST) {
+            throw new AddressNotAllowedException("The address is too long");
+        }
+        return plain;
     }
 
     private static String path(@Nullable String path) {

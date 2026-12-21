@@ -16,7 +16,7 @@ flowchart LR
     admin -- "publishes what a person<br/>has approved" --> api
 ```
 
-This is the intended shape. The service, and the part that fetches a page and keeps a copy, are built. Nothing asks for a check yet. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is the intended shape. The service takes requests for checks, fetches the pages and keeps copies. It does not make a draft yet, and the Funding admin does not ask it for anything yet. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 Two rules follow from the design:
 
@@ -39,8 +39,33 @@ Two rules follow from the design:
 1. **The request log** (`config/RequestLogFilter`) gives the request an identifier, and writes one line when it ends.
 2. **The filters** (`config/ResponseHeadersFilter`, `config/HttpsOnlyFilter`) add the headers every response has, and refuse plain HTTP when `HTTPS_ONLY` is on.
 3. **Spring Security** (`config/ResourceServerConfiguration`) checks the token. Every path needs one unless it is in `OPEN_PATHS`. Any request that is not a read needs the write role, and is refused before its contents are read.
-4. **The endpoint** states the role it needs with `@PreAuthorize`, and calls a service. There are none yet.
-5. **Errors** are turned into responses by `resource/ApiExceptionHandler`. A refusal by a filter or by Spring Security is written by `config/ProblemWriter`.
+4. **The endpoint** states the role it needs with `@PreAuthorize`, and calls a service.
+5. **Errors** are turned into responses by `resource/ApiExceptionHandler`. An error in the request is an `ApiException`, which is a closed list, so the build fails if one has no response. A refusal by a filter or by Spring Security is written by `config/ProblemWriter`.
+
+## How a check is done
+
+```mermaid
+sequenceDiagram
+    participant A as Funding admin
+    participant V as Funding validator
+    participant D as Working database
+    participant S as A provider's site
+    A->>V: POST /v1/checks, with the address
+    V->>D: Saves the check as waiting
+    V-->>A: 202, with the check's ID
+    Note over V,D: In the background, one check at a time
+    V->>D: Takes the next check and marks it as being checked
+    V->>S: Fetches the page
+    V->>D: Saves the copy, then what came of the check
+    A->>V: GET /v1/checks/ID
+    V-->>A: The check, and how it is getting on
+```
+
+1. `service/CheckService` takes the request. It holds other changes to the `checks` table while it looks for the same address and counts the person's requests, so two requests at once cannot get past either rule.
+2. `service/CheckWorker` runs by itself, a moment after it last ended, and does at most one check. It is not in a transaction.
+3. `service/CheckQueue` gives it the next check, and records what came of it. Each is a short transaction.
+4. A check that is started is held for three minutes, which is longer than a page can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well.
+5. Each check has a version, so only the latest to start it can record what came of it.
 
 ## How a page is fetched
 
@@ -71,7 +96,10 @@ Two rules follow from the design:
 | A copy keeps the page's structure, not only its words | A label, a heading or a table cell says what a value is. Plain text would lose that, and later steps read only from the copy |
 | People's names are found by what is around them, not by a list of names | A list finds common English names and misses others, and it damages the names of organisations such as a foundation named after a person. Labels, titles and contact details show a person whatever the name. Names in ordinary sentences are missed |
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
-| The time between requests is held in memory | There is one running copy of the validator. A second would need it to be in the database |
+| The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
+| Checks are done one at a time | It keeps to one request at a time for any site with no further rules. A slow site holds up the checks after it for a few minutes at most, and nobody is waiting on a page for them |
+| A person is known by their short reference in the Funding admin | We are not approved to hold staff email addresses outside our own AWS account. The reference is enough to show who asked, and to limit how much one person can ask for |
+| One running copy of the validator | The worker and the time between requests to a site both rely on it. A second copy would need both to change |
 | CSRF protection is off | It protects a site that a browser signs in to with a cookie. This service has no cookies and no sessions, and a test checks that |
 
 The design of the validator itself is being agreed in [FF-248](https://gov-uk.atlassian.net/browse/FF-248).

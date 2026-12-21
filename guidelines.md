@@ -18,8 +18,8 @@ Alongside them, `page` reads pages from outside sites. It knows nothing of the d
 
 1. Give it an access rule: `@PreAuthorize("hasRole('...')")`, using a role from `constants/Roles.java`. `ResourceSecurityTest` fails the build if an endpoint has none.
 2. Describe it for the specification: `@Operation` with a summary, the role it needs and every response, including the errors. Add `@SecurityRequirement(name = OpenApiConfiguration.TOKEN_SECURITY_SCHEME)`. `OpenApiDocsTest` checks for it.
-3. Do not build error responses in the endpoint. Throw an exception, and give it a response in `ApiExceptionHandler`. The funding data API does this with a sealed `ApiException`, so that the build fails if an error has no response. Bring that class across with the first endpoint that needs it.
-4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups: security (start with `assertSecured`), validation, and the working cases.
+3. Do not build error responses in the endpoint. Throw an exception that is a subclass of `ApiException`, and add it to the list that class permits. The build then fails until `ApiExceptionHandler` says which response it gets.
+4. Test it over HTTP in a class that extends `IntegrationTestBase`, in three nested groups, as `CheckResourceTest` does: security (start with `assertSecured`), validation, and the working cases.
 
 ## Changing the database
 
@@ -52,6 +52,7 @@ Alongside them, `page` reads pages from outside sites. It knows nothing of the d
 
 - **It has its own key pairs, token audience and roles.** Nothing is shared with the funding data API.
 - **It reads pages written by other people.** Never connect to an outside address in any other way than through `SiteClient`, and never relax `PublicAddressResolver` for a test or a laptop. Never show a copy of a page to a person as a web page: it came from outside.
+- **People are known by a short reference, never an email address.** Take it from the `X-Requested-By` header, with `RequestedBy`.
 - **Never hold a transaction open while fetching a page.** It can take minutes, and there are few database connections.
 - **Its database is private.** No other service reads or writes it, so its tables can change without anyone else's agreement.
 - **It never writes to the funding data API.** The Funding admin publishes a scheme once a person has approved it.

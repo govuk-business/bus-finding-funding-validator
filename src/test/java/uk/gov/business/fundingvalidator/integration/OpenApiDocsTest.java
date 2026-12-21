@@ -27,12 +27,27 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(specification().get("openapi").asString()).startsWith("3.1");
     }
 
-    // Two tests below go through every endpoint in the specification, and there are none yet. This fails when the
-    // first is added. Change it then to check that the endpoint is there, so that those tests can never pass
-    // because they found nothing to check.
+    // Two tests below go through every endpoint in the specification. This checks that they have some to go through.
     @Test
-    void specificationHasNoEndpointsYet() {
-        assertThat(specification().get("paths").propertyNames()).isEmpty();
+    void specificationHasEveryEndpoint() {
+        assertThat(specification().get("paths").propertyNames())
+                .containsExactlyInAnyOrder("/v1/checks", "/v1/checks/{id}");
+    }
+
+    @Test
+    void specificationGivesTheStatesAndReasonsAsTheyAreSent() {
+        var spec = specification();
+
+        assertThat(spec.toString())
+                .contains("\"waiting\",\"being-checked\",\"ready-for-review\",\"could-not-be-checked\"")
+                .contains("\"fetching-not-set-up\",\"interrupted\",\"validator-failed\"");
+        assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))
+                .containsExactlyInAnyOrder("id", "address", "state", "requestedBy", "requestedAt");
+        // The address has to be sent, and cannot be null.
+        assertThat(spec.at("/components/schemas/NewCheck/required").toString()).isEqualTo("[\"address\"]");
+        assertThat(spec.at("/components/schemas/NewCheck/properties/address/type")
+                        .toString())
+                .isEqualTo("\"string\"");
     }
 
     // The HMPPS services check their specification with the swagger-parser library. It cannot be used here
