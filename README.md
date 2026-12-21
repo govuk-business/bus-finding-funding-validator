@@ -35,6 +35,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
 | `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
+| `src/main/java/.../reading` | Picks out a scheme's details from the copy of a page, by code |
 | `src/main/java/.../jpa` | The classes that map the database's tables, and in `jpa/repository` those that read and write them |
 | `src/main/java/.../dto` | The published format of requests and responses |
 | `src/main/java/.../constants` | Fixed lists, and the role names |
@@ -175,6 +176,28 @@ A page that cannot be read is a result to record, not an error:
 | `too-large` | The page is over the limit, or its copy would be over twice the limit |
 | `not-readable` | Not a web page, such as a PDF, or a page with no text until its scripts run |
 | `too-many-redirects` | More than five |
+
+## Reading a scheme's details
+
+`SchemeReader` picks out a scheme's details from the copy of any funding page. It uses code only, and fetches nothing. Nothing calls it yet: building a draft from what it reads is [FF-254](https://gov-uk.atlassian.net/browse/FF-254).
+
+Every data item gets one of four marks:
+
+| Mark | Meaning |
+| ---- | ------- |
+| `clear` | The page gives one value |
+| `unclear` | The page says something that cannot be read with certainty, or says two different things. Both are kept |
+| `page-does-not-say` | Code found nothing. A person may still find it in an ordinary sentence. It never means "does not apply". Take most care with the area, the closing date and the amount: in the funding data API, a scheme with no area covers the whole UK, one with no closing date has no deadline, and one with no amount has no limit |
+| `for-person-to-decide` | It needs judgement, so code never gives it a value: sectors, purposes, stages of business, types of organisation, types of spending and eligibility. Who can apply is marked this way if the page has a part about it but no short value |
+
+- **What is read:** the name, provider and summary from the page's headings, title and description; values with a label, such as "Closing date"; and funding described in the data a page marks up for search engines (JSON-LD).
+- **Evidence:** each value has the address of the page, the words it came from, how it was read, and when the page was fetched. The time is that of the fetch, so reading a copy again gives the same result.
+- **Parts to read:** parts of the page with a heading such as "Who can apply" are kept as text, with the data items they may help to decide.
+- **Never guessed:** a date with no year, an amount that could be the least or the most, and a date or amount within a longer sentence are all unclear.
+
+Expect few values from most pages, as they give amounts, dates and eligibility in ordinary sentences.
+
+To add a label or a heading, add it to `Phrases`, with a test.
 
 ## Settings
 

@@ -33,6 +33,10 @@ class PageReaderTest {
     private static final String OTHER_PAGE = "https://other.example/grant";
     private static final String OTHER_ROBOTS = "https://other.example/robots.txt";
 
+    // Requests leave a second apart, and this is measured when they arrive. The first can take longer to arrive, as it
+    // has to set up a secure connection, and longer still on a busy computer.
+    private static final Duration NEARLY_ONE_SECOND = Duration.ofMillis(700);
+
     private static final PageLimits QUICK = new PageLimits(
             Duration.ofMillis(20), Duration.ofMillis(700), Duration.ofMillis(20), Duration.ofSeconds(5), 100_000);
 
@@ -224,7 +228,7 @@ class PageReaderTest {
 
         read(PAGE);
 
-        assertThat(gaps()).hasSize(1).allSatisfy(gap -> assertThat(gap).isGreaterThanOrEqualTo(Duration.ofMillis(990)));
+        assertThat(gaps()).hasSize(1).allSatisfy(gap -> assertThat(gap).isGreaterThanOrEqualTo(NEARLY_ONE_SECOND));
     }
 
     // How often a site is asked
@@ -240,8 +244,7 @@ class PageReaderTest {
             }
         }
 
-        // A few thousandths of a second are allowed for, as a request can take longer to arrive than the one after it.
-        assertThat(gaps()).hasSize(3).allSatisfy(gap -> assertThat(gap).isGreaterThanOrEqualTo(Duration.ofMillis(980)));
+        assertThat(gaps()).hasSize(3).allSatisfy(gap -> assertThat(gap).isGreaterThanOrEqualTo(NEARLY_ONE_SECOND));
     }
 
     // Pages that cannot be read

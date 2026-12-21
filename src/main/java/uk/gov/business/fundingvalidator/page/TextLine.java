@@ -14,10 +14,10 @@ import org.jspecify.annotations.Nullable;
  * Text that a person would read as one line, though it can be split between tags: "Call <b>01632</b> 960123". What is
  * looked for in a page is looked for in these.
  */
-final class TextLine {
+public final class TextLine {
 
     /** Tags that do not break up a line. */
-    static final Set<String> WITHIN_LINE = Set.of(
+    public static final Set<String> WITHIN_LINE = Set.of(
             "a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "font", "i", "ins", "kbd",
             "label", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time", "u", "wbr");
 
@@ -26,11 +26,11 @@ final class TextLine {
 
     private TextLine() {}
 
-    String text() {
+    public String text() {
         return text;
     }
 
-    List<TextNode> parts() {
+    public List<TextNode> parts() {
         return parts;
     }
 
@@ -39,7 +39,7 @@ final class TextLine {
         return parts.getFirst().parent() instanceof Element parent ? parent.closest(tag) : null;
     }
 
-    static List<TextLine> of(Document page) {
+    public static List<TextLine> of(Document page) {
         var lines = new ArrayList<TextLine>();
         page.traverse(new NodeVisitor() {
             private TextLine line = new TextLine();

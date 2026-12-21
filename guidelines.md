@@ -12,7 +12,7 @@ A request passes through three layers, each in its own package under `uk.gov.bus
 | `service` | The rules. Marked `@Transactional(readOnly = true)`, with `@Transactional` on any method that changes data |
 | `jpa` | The classes that map the database's tables. `jpa/repository` holds those that read and write them |
 
-Alongside them, `page` reads pages from outside sites. It knows nothing of the database, and every connection to an outside site is made through its `SiteClient`. `dto` holds the published format of requests and responses, `constants` the fixed lists and role names, and `config` the Spring configuration.
+Alongside them, `page` reads pages from outside sites. It knows nothing of the database, and every connection to an outside site is made through its `SiteClient`. `reading` picks out a scheme's details from the copy of a page, and uses neither the network nor the database. `dto` holds the published format of requests and responses, `constants` the fixed lists and role names, and `config` the Spring configuration.
 
 ## Adding an endpoint
 
@@ -52,6 +52,7 @@ Alongside them, `page` reads pages from outside sites. It knows nothing of the d
 
 - **It has its own key pairs, token audience and roles.** Nothing is shared with the funding data API.
 - **It reads pages written by other people.** Never connect to an outside address in any other way than through `SiteClient`, and never relax `PublicAddressResolver` for a test or a laptop. Never show a copy of a page to a person as a web page: it came from outside.
+- **It never guesses a value.** If words could mean two things, mark the value unclear and keep the words. Never have code decide a data item that needs judgement: leaving one out of a scheme means that it is open to all.
 - **People are known by a short reference, never an email address.** Take it from the `X-Requested-By` header, with `RequestedBy`.
 - **Never hold a transaction open while fetching a page.** It can take minutes, and there are few database connections.
 - **Its database is private.** No other service reads or writes it, so its tables can change without anyone else's agreement.

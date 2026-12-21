@@ -77,6 +77,16 @@ sequenceDiagram
 6. `page/PageCopy` makes the copy, `ContactDetails` finds the email addresses and telephone numbers to take out of it, and `PersonNames` and `PageData` the names of people.
 7. What came of it is saved to `page_fetches`, whether or not the page was read. `service/PageCopyRemover` removes old copies.
 
+## How a scheme's details are read
+
+1. `reading/SchemeReader` is given the copy of a page. It works only from that, so a copy can be read again when a rule is added.
+2. `PageLine` splits the page into the lines a person would read, with what the tags say about each: a heading, a term in a list, a cell in a table. Menus and footers are left out.
+3. `Phrases` holds every label and heading that is looked for. `Dates` and `Amounts` read a value only where the words are a date or an amount and nothing else. `MachineData` reads the data marked up for search engines.
+4. What was found for each data item is weighed up. One value is clear, and two different values are both kept and marked unclear. A label that often means something else, such as "Funding available", is used only if there is no better one, and is always unclear.
+5. Parts of the page about who can apply, or what the money is for, are kept for a person to read. There are limits on how many parts and values are kept, and how long each can be, which only a page made to cause trouble would reach.
+
+The result is not saved yet. That comes with drafts, in [FF-254](https://gov-uk.atlassian.net/browse/FF-254).
+
 ## Profiles
 
 | Profile | What it changes | Used |
@@ -95,6 +105,7 @@ sequenceDiagram
 | The check for inside addresses is made in the connection's own address look-up | A check made before connecting can be got round: the name can lead somewhere else a moment later, or a redirect can lead inside. Java's own HTTP client does not allow this, so Apache's is used |
 | A copy keeps the page's structure, not only its words | A label, a heading or a table cell says what a value is. Plain text would lose that, and later steps read only from the copy |
 | People's names are found by what is around them, not by a list of names | A list finds common English names and misses others, and it damages the names of organisations such as a foundation named after a person. Labels, titles and contact details show a person whatever the name. Names in ordinary sentences are missed |
+| A value is read only where the page labels it | A number or a date in a sentence can be about something else, such as a past round or the size of the whole fund. A missing value costs a person a minute. A wrong one that is marked clear may not be noticed |
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
 | Checks are done one at a time | It keeps to one request at a time for any site with no further rules. A slow site holds up the checks after it for a few minutes at most, and nobody is waiting on a page for them |
