@@ -35,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  * @param markup the copy
  * @param text the words of the page alone
  */
-record PageCopy(String markup, String text) {
+public record PageCopy(String markup, String text) {
 
     // The tags that say what the text is. Any other tag is not trusted: its text is kept, in a plain tag.
     private static final Set<String> KEPT = Set.of(
@@ -191,6 +191,11 @@ record PageCopy(String markup, String text) {
             throw new PageTooLargeException();
         }
         return new PageCopy(markup, page.text());
+    }
+
+    /** Whether a contact detail or a person's name was taken out of this text. */
+    public static boolean hasRemoved(String text) {
+        return text.contains(PersonNames.NAME_REMOVED) || PersonNames.hasDetailRemoved(text);
     }
 
     String fingerprint() {
