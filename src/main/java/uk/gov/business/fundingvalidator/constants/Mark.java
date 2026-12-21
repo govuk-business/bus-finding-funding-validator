@@ -8,7 +8,10 @@ public enum Mark {
     UNCLEAR("unclear"),
     /** Nothing was found by code. It is never the same as "does not apply". */
     PAGE_DOES_NOT_SAY("page-does-not-say"),
-    /** It needs judgement, so code does not give it a value. */
+    /**
+     * It needs judgement, so code does not decide it. What a site says about it in its own words can be kept, for the
+     * person to see.
+     */
     FOR_PERSON_TO_DECIDE("for-person-to-decide");
 
     private final String code;

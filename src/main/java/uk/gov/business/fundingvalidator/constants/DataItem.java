@@ -9,6 +9,8 @@ public enum DataItem {
     TYPE("type"),
     PROVIDER("provider"),
     SUMMARY("summary"),
+    URL("url"),
+    APPLICATION_URL("applicationUrl"),
     WHO_CAN_APPLY("whoCanApply"),
     STATUS("status"),
     AREAS("areas"),

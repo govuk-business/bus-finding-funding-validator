@@ -27,6 +27,8 @@ public final class SchemeReader {
 
     private static final int LONGEST_TEXT = 300;
     private static final int LONGEST_PROVIDER = 100;
+    // As long as a link the copy of a page keeps.
+    private static final int LONGEST_ADDRESS = 2_048;
     private static final int LONGEST_SUMMARY = 1_000;
     private static final int LONGEST_EVIDENCE = 500;
     private static final int LONGEST_PART = 20_000;
@@ -51,6 +53,7 @@ public final class SchemeReader {
     private final List<PageLine> lines;
     private final String address;
     private final Instant fetchedAt;
+    private final @Nullable SiteRules site;
     private final List<Candidate> candidates = new ArrayList<>();
 
     private SchemeReader(String copy, String address, Instant fetchedAt) {
@@ -58,6 +61,7 @@ public final class SchemeReader {
         this.lines = PageLine.of(page);
         this.address = address;
         this.fetchedAt = fetchedAt;
+        this.site = SiteRules.forPage(address);
     }
 
     /**
@@ -73,7 +77,12 @@ public final class SchemeReader {
         candidates.addAll(MachineData.read(page));
         readName();
         readSummary();
-        readSiteName();
+        // The sites with rules of their own all tell people about other organisations' schemes.
+        if (site == null) {
+            readSiteName();
+        } else {
+            candidates.addAll(site.read(page, fetchedAt));
+        }
         for (int i = 0; i < lines.size(); i++) {
             readLabel(i);
         }
@@ -262,11 +271,16 @@ public final class SchemeReader {
     /** Null if the words are too long to be a value, lead into something else, or had a person's details in them. */
     static Value.@Nullable Text text(DataItem item, String words) {
         int longest = switch (item) {
-            case SUMMARY -> LONGEST_SUMMARY;
+            // A site's own words for one of these can be a long list.
+            case SUMMARY, SECTORS, PURPOSES, BUSINESS_STAGES, LEGAL_STRUCTURES, SPEND_TYPES, ELIGIBILITY ->
+                LONGEST_SUMMARY;
             case PROVIDER -> LONGEST_PROVIDER;
+            case URL, APPLICATION_URL -> LONGEST_ADDRESS;
             default -> LONGEST_TEXT;
         };
-        return words.length() > longest
+        return words.isBlank()
+                        || words.length() > longest
+                        || ((item == DataItem.URL || item == DataItem.APPLICATION_URL) && !PageCopy.isWebLink(words))
                         || (item == DataItem.PROVIDER && NOT_NAME.matcher(words).find())
                         || words.endsWith(":")
                         || PageCopy.hasRemoved(words)
@@ -454,27 +468,18 @@ public final class SchemeReader {
 
     private ItemReading weighUp(DataItem item, List<Candidate> all, List<PagePart> parts) {
         if (item.needsJudgement()) {
-            return new ItemReading(Mark.FOR_PERSON_TO_DECIDE, List.of());
+            // Only a site's own words, from its rules. The general rules never read these.
+            return new ItemReading(Mark.FOR_PERSON_TO_DECIDE, found(all, false));
         }
         if (all.isEmpty()) {
             boolean toRead = parts.stream().anyMatch(part -> part.mayAnswer().contains(item));
             return new ItemReading(toRead ? Mark.FOR_PERSON_TO_DECIDE : Mark.PAGE_DOES_NOT_SAY, List.of());
         }
         boolean sure = all.stream().anyMatch(Candidate::sure);
-        // The same value found twice is one value with two pieces of evidence.
-        var groups = new LinkedHashMap<Object, List<Candidate>>();
-        for (Candidate candidate : all) {
-            if (candidate.sure() == sure) {
-                groups.computeIfAbsent(sameAs(candidate), _ -> new ArrayList<>())
-                        .add(candidate);
-            }
-        }
-        List<ItemReading.Found> found = new ArrayList<>();
-        for (List<Candidate> group : groups.values().stream().limit(MOST_FOUND).toList()) {
-            found.add(new ItemReading.Found(group.getFirst().value(), evidenceOf(group)));
-        }
-        found = item == DataItem.AMOUNT ? withEndsTogether(found) : found;
-        boolean certain = groups.values().stream().flatMap(List::stream).allMatch(Candidate::certain);
+        List<Candidate> used =
+                all.stream().filter(candidate -> candidate.sure() == sure).toList();
+        List<ItemReading.Found> found = found(used, item == DataItem.AMOUNT);
+        boolean certain = used.stream().allMatch(Candidate::certain);
         // A few words beside a label do not settle it if another part of the page says more.
         boolean moreToRead = item == DataItem.WHO_CAN_APPLY
                 && parts.stream()
@@ -482,8 +487,27 @@ public final class SchemeReader {
                         .anyMatch(part -> all.stream()
                                 .noneMatch(one -> one.value() instanceof Value.Text text
                                         && text.text().equals(part.evidence().text())));
-        boolean clear = sure && certain && found.size() == 1 && !moreToRead;
-        return new ItemReading(clear ? Mark.CLEAR : Mark.UNCLEAR, List.copyOf(found));
+        // Whichever rule read it.
+        boolean knownFault = site != null && site.oftenWrong().contains(item);
+        boolean clear = sure && certain && found.size() == 1 && !moreToRead && !knownFault;
+        return new ItemReading(clear ? Mark.CLEAR : Mark.UNCLEAR, found);
+    }
+
+    /**
+     * The same value found twice is one value with two pieces of evidence.
+     *
+     * @param endsTogether whether to make one amount of a least and a most that are given apart
+     */
+    private List<ItemReading.Found> found(List<Candidate> candidates, boolean endsTogether) {
+        var groups = new LinkedHashMap<Object, List<Candidate>>();
+        for (Candidate candidate : candidates) {
+            groups.computeIfAbsent(sameAs(candidate), _ -> new ArrayList<>()).add(candidate);
+        }
+        List<ItemReading.Found> found = new ArrayList<>();
+        for (List<Candidate> group : groups.values().stream().limit(MOST_FOUND).toList()) {
+            found.add(new ItemReading.Found(group.getFirst().value(), evidenceOf(group)));
+        }
+        return List.copyOf(endsTogether ? withEndsTogether(found) : found);
     }
 
     private static Object sameAs(Candidate candidate) {
