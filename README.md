@@ -188,7 +188,7 @@ Every data item gets one of four marks:
 | `clear` | The page gives one value |
 | `unclear` | The page says something that cannot be read with certainty, or says two different things. Both are kept |
 | `page-does-not-say` | Code found nothing. A person may still find it in an ordinary sentence. It never means "does not apply". Take most care with the area, the closing date and the amount: in the funding data API, a scheme with no area covers the whole UK, one with no closing date has no deadline, and one with no amount has no limit |
-| `for-person-to-decide` | It needs judgement, so code never gives it a value: sectors, purposes, stages of business, types of organisation, types of spending and eligibility. Who can apply is marked this way if the page has a part about it but no short value |
+| `for-person-to-decide` | It needs judgement, so code never decides it: sectors, purposes, stages of business, types of organisation, types of spending and eligibility. Where a site with rules of its own lists them, such as "Industry: Construction", its words are kept as evidence for the person. Who can apply is marked this way if the page has a part about it but no short value |
 
 - **What is read:** the name, provider and summary from the page's headings, title and description; values with a label, such as "Closing date"; and funding described in the data a page marks up for search engines (JSON-LD).
 - **Evidence:** each value has the address of the page, the words it came from, how it was read, and when the page was fetched. The time is that of the fetch, so reading a copy again gives the same result.
@@ -198,6 +198,30 @@ Every data item gets one of four marks:
 Expect few values from most pages, as they give amounts, dates and eligibility in ordinary sentences.
 
 To add a label or a heading, add it to `Phrases`, with a test.
+
+### Sites with rules of their own
+
+Some sites lay out every scheme page the same way, so more can be read from them. Each has a class in `reading` that reads what the site's layout gives. What it reads is added to what the general rules read, so if the two differ, the value is unclear.
+
+| Site | Pages | What else is read | Known faults, always unclear |
+| ---- | ----- | ----------------- | ---------------------------- |
+| GOV.UK business finance support finder (`GovukFinder`) | `www.gov.uk/business-finance-support/...` | The finder's tags: type of support, region, industry, business stage and number of employees. The organisation's page, from the "Find out more" button | Region: some tags are wrong, such as a fund in Hampshire tagged as in the North East |
+| Find a Grant (`FindAGrant`) | `www.find-government-grants.service.gov.uk/grants/...` | The grant's details, from the data the page carries for its own script: funder, summary, locations, who can apply, least and most award, where to apply, and whether it is open, worked out from its dates | None known |
+| North East Growth Hub (`NorthEastGrowthHub`) | `growthhub.northeast-ca.gov.uk/resource/...` | Categories, business stage, whether it is open, and the provider's link. The general rules already read its area, "Open to", grant size and deadline | Whether it is open: every scheme says "Open", including pages not updated for years |
+| Tees Valley business support directory (`TeesValley`) | `teesvalley-ca.gov.uk/business/business-support/...` | Location, business stage, sector, and the "Visit Website" and "Apply here" links | None known |
+
+The faults are those found by the spike on North East sources in November 2026 ([FF-121](https://gov-uk.atlassian.net/browse/FF-121)). The sites' types and categories, such as "Finance and Loan", are not the funding data API's types, so a person always checks them. Links to a provider's website are unclear on the Growth Hub and Tees Valley, as they usually go to the provider's home page.
+
+On these sites the site's own name is not taken for the provider, because each tells people about other organisations' schemes.
+
+To add a site:
+
+1. Write a class in `reading` that implements `SiteRules`. `covers` says which addresses are the site's scheme pages. `read` returns what the page says, using `SiteRules.add` so that each value keeps its evidence and blank values and links that are not to web pages are left out. Read only what the general rules miss. `oftenWrong` names any data item the site is known to get wrong.
+2. Add it to `SiteRules.SITES`.
+3. Add a test to `SiteRulesTest` with a made-up page in the shape of the site's own. Do not copy a real page: it may name people.
+4. Add a row to the table above.
+
+If the site's layout changes, its rules find nothing and the general rules still read the page. Nothing fails, so look out for a site whose pages suddenly give fewer values.
 
 ## Settings
 

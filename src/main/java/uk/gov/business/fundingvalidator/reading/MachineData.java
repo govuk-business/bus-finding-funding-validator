@@ -121,6 +121,15 @@ final class MachineData {
         return words.toString();
     }
 
+    /** The data, or null if it is not written as it should be. */
+    static @Nullable JsonNode parse(String data) {
+        try {
+            return JSON.readTree(data);
+        } catch (JacksonException | ArithmeticException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
     private static Value.@Nullable Amount amount(JsonNode amount) {
         if (!amount.path("currency").asString("").equals("GBP")) {
             return null;
@@ -139,7 +148,7 @@ final class MachineData {
                 : new Value.Amount(min, max);
     }
 
-    private static @Nullable Long pounds(JsonNode number) {
+    static @Nullable Long pounds(JsonNode number) {
         try {
             String digits = number.isString() ? number.asString() : "";
             if (digits.length() > MOST_DIGITS || !(number.isString() || number.isNumber())) {

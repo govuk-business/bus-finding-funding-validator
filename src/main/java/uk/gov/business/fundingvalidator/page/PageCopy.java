@@ -249,7 +249,8 @@ public record PageCopy(String markup, String text) {
         }
     }
 
-    private static boolean isWebLink(String link) {
+    /** Whether a link goes to a web page, and not to a way of contacting someone. */
+    public static boolean isWebLink(String link) {
         if (link.length() > LONGEST_LINK || !(link.startsWith("https://") || link.startsWith("http://"))) {
             return false;
         }
