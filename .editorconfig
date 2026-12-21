@@ -1,0 +1,20 @@
+# http://editorconfig.org
+root = true
+
+# For editors. Java is formatted by Spotless ("./gradlew spotlessApply"), which
+# has the last word. These settings keep an editor in step with it.
+
+[*]
+indent_style = space
+indent_size = 2
+charset = utf-8
+max_line_length = 120
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+[*.java]
+indent_size = 4
+ij_java_class_count_to_use_import_on_demand = 99
+ij_java_names_count_to_use_import_on_demand = 99
+ij_java_use_single_class_imports = true
+ij_java_insert_inner_class_imports = true

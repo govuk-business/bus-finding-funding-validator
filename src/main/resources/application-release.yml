@@ -1,0 +1,13 @@
+# The release step: brings the database up to date, then stops. It runs before a new version of the validator
+# goes live, as a one-off process from the same image:
+#
+#   java -jar app.jar --spring.profiles.active=release
+spring:
+  main:
+    web-application-type: none
+  datasource:
+    hikari:
+      # The release step runs alongside the live service, on a database plan with few connections.
+      maximum-pool-size: 2
+  flyway:
+    enabled: true

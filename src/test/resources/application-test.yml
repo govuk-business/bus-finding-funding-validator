@@ -1,0 +1,10 @@
+# For the tests. The database is started by Testcontainers (see PostgresTestContainer), and the tests
+# make their own key pair and sign their own tokens (see JwtAuthorisationHelper).
+DATABASE_SSL_MODE: disable
+
+server:
+  shutdown: immediate
+
+spring:
+  flyway:
+    enabled: true
