@@ -41,4 +41,9 @@ public record Check(
 
         @Schema(requiredMode = REQUIRED) Instant requestedAt,
 
-        @Schema(description = "When the check ended, whether or not the page could be read.") @Nullable Instant finishedAt) {}
+        @Schema(description = "When the check ended, whether or not the page could be read.") @Nullable Instant finishedAt,
+
+        @Schema(
+                description = "The draft the page is for. Once the page has been read, the draft it is part of. Left "
+                        + "out if it is to start a new draft and has not been read yet.")
+        @Nullable UUID draftId) {}

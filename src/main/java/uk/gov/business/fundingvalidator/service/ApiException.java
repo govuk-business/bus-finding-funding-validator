@@ -7,7 +7,12 @@ package uk.gov.business.fundingvalidator.service;
  * for the response it gets, so none can be left to be reported as a failure of the validator.
  */
 public abstract sealed class ApiException extends RuntimeException
-        permits AddressNotAcceptedException, CheckNotFoundException, PersonNotGivenException, TooManyChecksException {
+        permits AddressNotAcceptedException,
+                CheckNotFoundException,
+                DraftNotFoundException,
+                PageNotAddedException,
+                PersonNotGivenException,
+                TooManyChecksException {
 
     protected ApiException(String message) {
         super(message);

@@ -28,9 +28,9 @@ public class CheckQueue {
     private static final List<Duration> WAITS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5));
 
     // How long after a check is started it is taken to have been left part way through. A page takes two minutes at
-    // most.
+    // most. Reading the funding data API takes a minute at most, and building the draft seconds.
     // Until then, a second copy of the validator does not start it as well, as when a new version takes over.
-    private static final Duration HELD_FOR = Duration.ofMinutes(3);
+    private static final Duration HELD_FOR = Duration.ofMinutes(4);
 
     // A check that was left part way through is started again, but not for ever: it could be what stops the validator.
     private static final int MOST_STARTS = 5;
@@ -55,12 +55,11 @@ public class CheckQueue {
         return next.filter(check -> check.getFinishedAt() == null);
     }
 
-    /** Records that the page was read. */
-    public void finish(CheckEntity check, UUID pageFetchId) {
-        check.finish(pageFetchId, Instant.now());
-        // Sent to the database at once, so that the log does not say what could not be recorded.
+    /** Records that the page was read, and added to its draft. Part of the transaction that builds the draft. */
+    public void finish(CheckEntity check, UUID pageFetchId, UUID draftId) {
+        check.finish(pageFetchId, draftId, Instant.now());
+        // Sent to the database at once, so that the draft is built from it. The draft service logs it once recorded.
         repository.saveAndFlush(check);
-        log.info("Checked a page. Check: {}", check.getId());
     }
 
     /** Records that the page could not be read. It is tried again later if that might help. */

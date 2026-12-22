@@ -69,6 +69,20 @@ Authorization: Bearer {{token}}
     client.test("The check has a state", () => {
         client.assert(response.status === 200, "status " + response.status);
         client.assert(response.body.state !== undefined, "no state");
+        if (response.body.draftId) {
+            client.global.set("draft", response.body.draftId);
+        }
+    });
+%}
+
+### The draft built from that page. Run it once the check is ready-for-review
+GET {{baseUrl}}/v1/drafts/{{draft}}
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The draft has every data item, each with a mark", () => {
+        client.assert(response.status === 200, "status " + response.status + ". Is the check ready-for-review?");
+        client.assert(response.body.items.name.mark !== undefined, "no mark for the name");
     });
 %}
 

@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -15,6 +16,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import uk.gov.business.fundingvalidator.config.PostgresTestContainer;
 import uk.gov.business.fundingvalidator.constants.Roles;
+import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData;
 import uk.gov.business.fundingvalidator.helper.JwtAuthorisationHelper;
 
 /**
@@ -23,6 +25,7 @@ import uk.gov.business.fundingvalidator.helper.JwtAuthorisationHelper;
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
 @ActiveProfiles("test")
+@Import(StandInFundingData.Configuration.class)
 public abstract class IntegrationTestBase {
 
     @Autowired

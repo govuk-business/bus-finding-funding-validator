@@ -7,7 +7,7 @@ import java.util.Arrays;
 public enum CheckState {
     WAITING("waiting"),
     BEING_CHECKED("being-checked"),
-    /** The page has been read. There is no draft to review until FF-254. */
+    /** The page has been read, and its draft built. */
     READY_FOR_REVIEW("ready-for-review"),
     COULD_NOT_BE_CHECKED("could-not-be-checked");
 

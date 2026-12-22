@@ -1,0 +1,2199 @@
+{
+ "fundingTypes": [
+  {
+   "code": "grant",
+   "name": "Grant"
+  },
+  {
+   "code": "loan",
+   "name": "Loan"
+  },
+  {
+   "code": "equity",
+   "name": "Equity investment"
+  }
+ ],
+ "areas": [
+  {
+   "code": "E92000001",
+   "name": "England",
+   "level": "country"
+  },
+  {
+   "code": "N92000002",
+   "name": "Northern Ireland",
+   "level": "country"
+  },
+  {
+   "code": "S92000003",
+   "name": "Scotland",
+   "level": "country"
+  },
+  {
+   "code": "W92000004",
+   "name": "Wales",
+   "level": "country"
+  },
+  {
+   "code": "E12000001",
+   "name": "North East",
+   "level": "region"
+  },
+  {
+   "code": "E12000002",
+   "name": "North West",
+   "level": "region"
+  },
+  {
+   "code": "E12000003",
+   "name": "Yorkshire and The Humber",
+   "level": "region"
+  },
+  {
+   "code": "E12000004",
+   "name": "East Midlands",
+   "level": "region"
+  },
+  {
+   "code": "E12000005",
+   "name": "West Midlands",
+   "level": "region"
+  },
+  {
+   "code": "E12000006",
+   "name": "East of England",
+   "level": "region"
+  },
+  {
+   "code": "E12000007",
+   "name": "London",
+   "level": "region"
+  },
+  {
+   "code": "E12000008",
+   "name": "South East",
+   "level": "region"
+  },
+  {
+   "code": "E12000009",
+   "name": "South West",
+   "level": "region"
+  },
+  {
+   "code": "E06000001",
+   "name": "Hartlepool",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000002",
+   "name": "Middlesbrough",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000003",
+   "name": "Redcar and Cleveland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000004",
+   "name": "Stockton-on-Tees",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000005",
+   "name": "Darlington",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000006",
+   "name": "Halton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000007",
+   "name": "Warrington",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000008",
+   "name": "Blackburn with Darwen",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000009",
+   "name": "Blackpool",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000010",
+   "name": "Kingston upon Hull, City of",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000011",
+   "name": "East Riding of Yorkshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000012",
+   "name": "North East Lincolnshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000013",
+   "name": "North Lincolnshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000014",
+   "name": "York",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000015",
+   "name": "Derby",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000016",
+   "name": "Leicester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000017",
+   "name": "Rutland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000018",
+   "name": "Nottingham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000019",
+   "name": "Herefordshire, County of",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000020",
+   "name": "Telford and Wrekin",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000021",
+   "name": "Stoke-on-Trent",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000022",
+   "name": "Bath and North East Somerset",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000023",
+   "name": "Bristol, City of",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000024",
+   "name": "North Somerset",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000025",
+   "name": "South Gloucestershire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000026",
+   "name": "Plymouth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000027",
+   "name": "Torbay",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000030",
+   "name": "Swindon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000031",
+   "name": "Peterborough",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000032",
+   "name": "Luton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000033",
+   "name": "Southend-on-Sea",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000034",
+   "name": "Thurrock",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000035",
+   "name": "Medway",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000036",
+   "name": "Bracknell Forest",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000037",
+   "name": "West Berkshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000038",
+   "name": "Reading",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000039",
+   "name": "Slough",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000040",
+   "name": "Windsor and Maidenhead",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000041",
+   "name": "Wokingham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000042",
+   "name": "Milton Keynes",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000043",
+   "name": "Brighton and Hove",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000044",
+   "name": "Portsmouth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000045",
+   "name": "Southampton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000046",
+   "name": "Isle of Wight",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000047",
+   "name": "County Durham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000049",
+   "name": "Cheshire East",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000050",
+   "name": "Cheshire West and Chester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000051",
+   "name": "Shropshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000052",
+   "name": "Cornwall",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000053",
+   "name": "Isles of Scilly",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000054",
+   "name": "Wiltshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000055",
+   "name": "Bedford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000056",
+   "name": "Central Bedfordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000057",
+   "name": "Northumberland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000058",
+   "name": "Bournemouth, Christchurch and Poole",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000059",
+   "name": "Dorset",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000060",
+   "name": "Buckinghamshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000061",
+   "name": "North Northamptonshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000062",
+   "name": "West Northamptonshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000063",
+   "name": "Cumberland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000064",
+   "name": "Westmorland and Furness",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000065",
+   "name": "North Yorkshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E06000066",
+   "name": "Somerset",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000008",
+   "name": "Cambridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000009",
+   "name": "East Cambridgeshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000010",
+   "name": "Fenland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000011",
+   "name": "Huntingdonshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000012",
+   "name": "South Cambridgeshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000032",
+   "name": "Amber Valley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000033",
+   "name": "Bolsover",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000034",
+   "name": "Chesterfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000035",
+   "name": "Derbyshire Dales",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000036",
+   "name": "Erewash",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000037",
+   "name": "High Peak",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000038",
+   "name": "North East Derbyshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000039",
+   "name": "South Derbyshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000040",
+   "name": "East Devon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000041",
+   "name": "Exeter",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000042",
+   "name": "Mid Devon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000043",
+   "name": "North Devon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000044",
+   "name": "South Hams",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000045",
+   "name": "Teignbridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000046",
+   "name": "Torridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000047",
+   "name": "West Devon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000061",
+   "name": "Eastbourne",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000062",
+   "name": "Hastings",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000063",
+   "name": "Lewes",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000064",
+   "name": "Rother",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000065",
+   "name": "Wealden",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000066",
+   "name": "Basildon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000067",
+   "name": "Braintree",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000068",
+   "name": "Brentwood",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000069",
+   "name": "Castle Point",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000070",
+   "name": "Chelmsford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000071",
+   "name": "Colchester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000072",
+   "name": "Epping Forest",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000073",
+   "name": "Harlow",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000074",
+   "name": "Maldon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000075",
+   "name": "Rochford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000076",
+   "name": "Tendring",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000077",
+   "name": "Uttlesford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000078",
+   "name": "Cheltenham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000079",
+   "name": "Cotswold",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000080",
+   "name": "Forest of Dean",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000081",
+   "name": "Gloucester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000082",
+   "name": "Stroud",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000083",
+   "name": "Tewkesbury",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000084",
+   "name": "Basingstoke and Deane",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000085",
+   "name": "East Hampshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000086",
+   "name": "Eastleigh",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000087",
+   "name": "Fareham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000088",
+   "name": "Gosport",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000089",
+   "name": "Hart",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000090",
+   "name": "Havant",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000091",
+   "name": "New Forest",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000092",
+   "name": "Rushmoor",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000093",
+   "name": "Test Valley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000094",
+   "name": "Winchester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000095",
+   "name": "Broxbourne",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000096",
+   "name": "Dacorum",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000098",
+   "name": "Hertsmere",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000099",
+   "name": "North Hertfordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000102",
+   "name": "Three Rivers",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000103",
+   "name": "Watford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000105",
+   "name": "Ashford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000106",
+   "name": "Canterbury",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000107",
+   "name": "Dartford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000108",
+   "name": "Dover",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000109",
+   "name": "Gravesham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000110",
+   "name": "Maidstone",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000111",
+   "name": "Sevenoaks",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000112",
+   "name": "Folkestone and Hythe",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000113",
+   "name": "Swale",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000114",
+   "name": "Thanet",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000115",
+   "name": "Tonbridge and Malling",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000116",
+   "name": "Tunbridge Wells",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000117",
+   "name": "Burnley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000118",
+   "name": "Chorley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000119",
+   "name": "Fylde",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000120",
+   "name": "Hyndburn",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000121",
+   "name": "Lancaster",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000122",
+   "name": "Pendle",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000123",
+   "name": "Preston",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000124",
+   "name": "Ribble Valley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000125",
+   "name": "Rossendale",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000126",
+   "name": "South Ribble",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000127",
+   "name": "West Lancashire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000128",
+   "name": "Wyre",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000129",
+   "name": "Blaby",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000130",
+   "name": "Charnwood",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000131",
+   "name": "Harborough",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000132",
+   "name": "Hinckley and Bosworth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000133",
+   "name": "Melton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000134",
+   "name": "North West Leicestershire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000135",
+   "name": "Oadby and Wigston",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000136",
+   "name": "Boston",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000137",
+   "name": "East Lindsey",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000138",
+   "name": "Lincoln",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000139",
+   "name": "North Kesteven",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000140",
+   "name": "South Holland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000141",
+   "name": "South Kesteven",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000142",
+   "name": "West Lindsey",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000143",
+   "name": "Breckland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000144",
+   "name": "Broadland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000145",
+   "name": "Great Yarmouth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000146",
+   "name": "King's Lynn and West Norfolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000147",
+   "name": "North Norfolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000148",
+   "name": "Norwich",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000149",
+   "name": "South Norfolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000170",
+   "name": "Ashfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000171",
+   "name": "Bassetlaw",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000172",
+   "name": "Broxtowe",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000173",
+   "name": "Gedling",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000174",
+   "name": "Mansfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000175",
+   "name": "Newark and Sherwood",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000176",
+   "name": "Rushcliffe",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000177",
+   "name": "Cherwell",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000178",
+   "name": "Oxford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000179",
+   "name": "South Oxfordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000180",
+   "name": "Vale of White Horse",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000181",
+   "name": "West Oxfordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000192",
+   "name": "Cannock Chase",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000193",
+   "name": "East Staffordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000194",
+   "name": "Lichfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000195",
+   "name": "Newcastle-under-Lyme",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000196",
+   "name": "South Staffordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000197",
+   "name": "Stafford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000198",
+   "name": "Staffordshire Moorlands",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000199",
+   "name": "Tamworth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000200",
+   "name": "Babergh",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000202",
+   "name": "Ipswich",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000203",
+   "name": "Mid Suffolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000207",
+   "name": "Elmbridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000208",
+   "name": "Epsom and Ewell",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000209",
+   "name": "Guildford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000210",
+   "name": "Mole Valley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000211",
+   "name": "Reigate and Banstead",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000212",
+   "name": "Runnymede",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000213",
+   "name": "Spelthorne",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000214",
+   "name": "Surrey Heath",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000215",
+   "name": "Tandridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000216",
+   "name": "Waverley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000217",
+   "name": "Woking",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000218",
+   "name": "North Warwickshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000219",
+   "name": "Nuneaton and Bedworth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000220",
+   "name": "Rugby",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000221",
+   "name": "Stratford-on-Avon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000222",
+   "name": "Warwick",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000223",
+   "name": "Adur",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000224",
+   "name": "Arun",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000225",
+   "name": "Chichester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000226",
+   "name": "Crawley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000227",
+   "name": "Horsham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000228",
+   "name": "Mid Sussex",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000229",
+   "name": "Worthing",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000234",
+   "name": "Bromsgrove",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000235",
+   "name": "Malvern Hills",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000236",
+   "name": "Redditch",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000237",
+   "name": "Worcester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000238",
+   "name": "Wychavon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000239",
+   "name": "Wyre Forest",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000240",
+   "name": "St Albans",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000241",
+   "name": "Welwyn Hatfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000242",
+   "name": "East Hertfordshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000243",
+   "name": "Stevenage",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000244",
+   "name": "East Suffolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E07000245",
+   "name": "West Suffolk",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000001",
+   "name": "Bolton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000002",
+   "name": "Bury",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000003",
+   "name": "Manchester",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000004",
+   "name": "Oldham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000005",
+   "name": "Rochdale",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000006",
+   "name": "Salford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000007",
+   "name": "Stockport",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000008",
+   "name": "Tameside",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000009",
+   "name": "Trafford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000010",
+   "name": "Wigan",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000011",
+   "name": "Knowsley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000012",
+   "name": "Liverpool",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000013",
+   "name": "St. Helens",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000014",
+   "name": "Sefton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000015",
+   "name": "Wirral",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000017",
+   "name": "Doncaster",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000018",
+   "name": "Rotherham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000021",
+   "name": "Newcastle upon Tyne",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000022",
+   "name": "North Tyneside",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000023",
+   "name": "South Tyneside",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000024",
+   "name": "Sunderland",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000025",
+   "name": "Birmingham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000026",
+   "name": "Coventry",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000027",
+   "name": "Dudley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000028",
+   "name": "Sandwell",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000029",
+   "name": "Solihull",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000030",
+   "name": "Walsall",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000031",
+   "name": "Wolverhampton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000032",
+   "name": "Bradford",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000033",
+   "name": "Calderdale",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000034",
+   "name": "Kirklees",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000035",
+   "name": "Leeds",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000036",
+   "name": "Wakefield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000037",
+   "name": "Gateshead",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000038",
+   "name": "Barnsley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E08000039",
+   "name": "Sheffield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000001",
+   "name": "City of London",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000002",
+   "name": "Barking and Dagenham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000003",
+   "name": "Barnet",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000004",
+   "name": "Bexley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000005",
+   "name": "Brent",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000006",
+   "name": "Bromley",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000007",
+   "name": "Camden",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000008",
+   "name": "Croydon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000009",
+   "name": "Ealing",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000010",
+   "name": "Enfield",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000011",
+   "name": "Greenwich",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000012",
+   "name": "Hackney",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000013",
+   "name": "Hammersmith and Fulham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000014",
+   "name": "Haringey",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000015",
+   "name": "Harrow",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000016",
+   "name": "Havering",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000017",
+   "name": "Hillingdon",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000018",
+   "name": "Hounslow",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000019",
+   "name": "Islington",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000020",
+   "name": "Kensington and Chelsea",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000021",
+   "name": "Kingston upon Thames",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000022",
+   "name": "Lambeth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000023",
+   "name": "Lewisham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000024",
+   "name": "Merton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000025",
+   "name": "Newham",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000026",
+   "name": "Redbridge",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000027",
+   "name": "Richmond upon Thames",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000028",
+   "name": "Southwark",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000029",
+   "name": "Sutton",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000030",
+   "name": "Tower Hamlets",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000031",
+   "name": "Waltham Forest",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000032",
+   "name": "Wandsworth",
+   "level": "local-authority"
+  },
+  {
+   "code": "E09000033",
+   "name": "Westminster",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000001",
+   "name": "Antrim and Newtownabbey",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000002",
+   "name": "Armagh City, Banbridge and Craigavon",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000003",
+   "name": "Belfast",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000004",
+   "name": "Causeway Coast and Glens",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000005",
+   "name": "Derry City and Strabane",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000006",
+   "name": "Fermanagh and Omagh",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000007",
+   "name": "Lisburn and Castlereagh",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000008",
+   "name": "Mid and East Antrim",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000009",
+   "name": "Mid Ulster",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000010",
+   "name": "Newry, Mourne and Down",
+   "level": "local-authority"
+  },
+  {
+   "code": "N09000011",
+   "name": "Ards and North Down",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000005",
+   "name": "Clackmannanshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000006",
+   "name": "Dumfries and Galloway",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000008",
+   "name": "East Ayrshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000010",
+   "name": "East Lothian",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000011",
+   "name": "East Renfrewshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000013",
+   "name": "Na h-Eileanan Siar",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000014",
+   "name": "Falkirk",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000017",
+   "name": "Highland",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000018",
+   "name": "Inverclyde",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000019",
+   "name": "Midlothian",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000020",
+   "name": "Moray",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000021",
+   "name": "North Ayrshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000023",
+   "name": "Orkney Islands",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000026",
+   "name": "Scottish Borders",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000027",
+   "name": "Shetland Islands",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000028",
+   "name": "South Ayrshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000029",
+   "name": "South Lanarkshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000030",
+   "name": "Stirling",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000033",
+   "name": "Aberdeen City",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000034",
+   "name": "Aberdeenshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000035",
+   "name": "Argyll and Bute",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000036",
+   "name": "City of Edinburgh",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000038",
+   "name": "Renfrewshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000039",
+   "name": "West Dunbartonshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000040",
+   "name": "West Lothian",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000041",
+   "name": "Angus",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000042",
+   "name": "Dundee City",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000045",
+   "name": "East Dunbartonshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000047",
+   "name": "Fife",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000048",
+   "name": "Perth and Kinross",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000049",
+   "name": "Glasgow City",
+   "level": "local-authority"
+  },
+  {
+   "code": "S12000050",
+   "name": "North Lanarkshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000001",
+   "name": "Isle of Anglesey",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000002",
+   "name": "Gwynedd",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000003",
+   "name": "Conwy",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000004",
+   "name": "Denbighshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000005",
+   "name": "Flintshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000006",
+   "name": "Wrexham",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000008",
+   "name": "Ceredigion",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000009",
+   "name": "Pembrokeshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000010",
+   "name": "Carmarthenshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000011",
+   "name": "Swansea",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000012",
+   "name": "Neath Port Talbot",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000013",
+   "name": "Bridgend",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000014",
+   "name": "Vale of Glamorgan",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000015",
+   "name": "Cardiff",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000016",
+   "name": "Rhondda Cynon Taf",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000018",
+   "name": "Caerphilly",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000019",
+   "name": "Blaenau Gwent",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000020",
+   "name": "Torfaen",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000021",
+   "name": "Monmouthshire",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000022",
+   "name": "Newport",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000023",
+   "name": "Powys",
+   "level": "local-authority"
+  },
+  {
+   "code": "W06000024",
+   "name": "Merthyr Tydfil",
+   "level": "local-authority"
+  },
+  {
+   "code": "E10000003",
+   "name": "Cambridgeshire",
+   "level": "county",
+   "districts": [
+    "E07000008",
+    "E07000009",
+    "E07000010",
+    "E07000011",
+    "E07000012"
+   ]
+  },
+  {
+   "code": "E10000007",
+   "name": "Derbyshire",
+   "level": "county",
+   "districts": [
+    "E07000032",
+    "E07000033",
+    "E07000034",
+    "E07000035",
+    "E07000036",
+    "E07000037",
+    "E07000038",
+    "E07000039"
+   ]
+  },
+  {
+   "code": "E10000008",
+   "name": "Devon",
+   "level": "county",
+   "districts": [
+    "E07000040",
+    "E07000041",
+    "E07000042",
+    "E07000043",
+    "E07000044",
+    "E07000045",
+    "E07000046",
+    "E07000047"
+   ]
+  },
+  {
+   "code": "E10000011",
+   "name": "East Sussex",
+   "level": "county",
+   "districts": [
+    "E07000061",
+    "E07000062",
+    "E07000063",
+    "E07000064",
+    "E07000065"
+   ]
+  },
+  {
+   "code": "E10000012",
+   "name": "Essex",
+   "level": "county",
+   "districts": [
+    "E07000066",
+    "E07000067",
+    "E07000068",
+    "E07000069",
+    "E07000070",
+    "E07000071",
+    "E07000072",
+    "E07000073",
+    "E07000074",
+    "E07000075",
+    "E07000076",
+    "E07000077"
+   ]
+  },
+  {
+   "code": "E10000013",
+   "name": "Gloucestershire",
+   "level": "county",
+   "districts": [
+    "E07000078",
+    "E07000079",
+    "E07000080",
+    "E07000081",
+    "E07000082",
+    "E07000083"
+   ]
+  },
+  {
+   "code": "E10000014",
+   "name": "Hampshire",
+   "level": "county",
+   "districts": [
+    "E07000084",
+    "E07000085",
+    "E07000086",
+    "E07000087",
+    "E07000088",
+    "E07000089",
+    "E07000090",
+    "E07000091",
+    "E07000092",
+    "E07000093",
+    "E07000094"
+   ]
+  },
+  {
+   "code": "E10000015",
+   "name": "Hertfordshire",
+   "level": "county",
+   "districts": [
+    "E07000095",
+    "E07000096",
+    "E07000098",
+    "E07000099",
+    "E07000102",
+    "E07000103",
+    "E07000240",
+    "E07000241",
+    "E07000242",
+    "E07000243"
+   ]
+  },
+  {
+   "code": "E10000016",
+   "name": "Kent",
+   "level": "county",
+   "districts": [
+    "E07000105",
+    "E07000106",
+    "E07000107",
+    "E07000108",
+    "E07000109",
+    "E07000110",
+    "E07000111",
+    "E07000112",
+    "E07000113",
+    "E07000114",
+    "E07000115",
+    "E07000116"
+   ]
+  },
+  {
+   "code": "E10000017",
+   "name": "Lancashire",
+   "level": "county",
+   "districts": [
+    "E07000117",
+    "E07000118",
+    "E07000119",
+    "E07000120",
+    "E07000121",
+    "E07000122",
+    "E07000123",
+    "E07000124",
+    "E07000125",
+    "E07000126",
+    "E07000127",
+    "E07000128"
+   ]
+  },
+  {
+   "code": "E10000018",
+   "name": "Leicestershire",
+   "level": "county",
+   "districts": [
+    "E07000129",
+    "E07000130",
+    "E07000131",
+    "E07000132",
+    "E07000133",
+    "E07000134",
+    "E07000135"
+   ]
+  },
+  {
+   "code": "E10000019",
+   "name": "Lincolnshire",
+   "level": "county",
+   "districts": [
+    "E07000136",
+    "E07000137",
+    "E07000138",
+    "E07000139",
+    "E07000140",
+    "E07000141",
+    "E07000142"
+   ]
+  },
+  {
+   "code": "E10000020",
+   "name": "Norfolk",
+   "level": "county",
+   "districts": [
+    "E07000143",
+    "E07000144",
+    "E07000145",
+    "E07000146",
+    "E07000147",
+    "E07000148",
+    "E07000149"
+   ]
+  },
+  {
+   "code": "E10000024",
+   "name": "Nottinghamshire",
+   "level": "county",
+   "districts": [
+    "E07000170",
+    "E07000171",
+    "E07000172",
+    "E07000173",
+    "E07000174",
+    "E07000175",
+    "E07000176"
+   ]
+  },
+  {
+   "code": "E10000025",
+   "name": "Oxfordshire",
+   "level": "county",
+   "districts": [
+    "E07000177",
+    "E07000178",
+    "E07000179",
+    "E07000180",
+    "E07000181"
+   ]
+  },
+  {
+   "code": "E10000028",
+   "name": "Staffordshire",
+   "level": "county",
+   "districts": [
+    "E07000192",
+    "E07000193",
+    "E07000194",
+    "E07000195",
+    "E07000196",
+    "E07000197",
+    "E07000198",
+    "E07000199"
+   ]
+  },
+  {
+   "code": "E10000029",
+   "name": "Suffolk",
+   "level": "county",
+   "districts": [
+    "E07000200",
+    "E07000202",
+    "E07000203",
+    "E07000244",
+    "E07000245"
+   ]
+  },
+  {
+   "code": "E10000030",
+   "name": "Surrey",
+   "level": "county",
+   "districts": [
+    "E07000207",
+    "E07000208",
+    "E07000209",
+    "E07000210",
+    "E07000211",
+    "E07000212",
+    "E07000213",
+    "E07000214",
+    "E07000215",
+    "E07000216",
+    "E07000217"
+   ]
+  },
+  {
+   "code": "E10000031",
+   "name": "Warwickshire",
+   "level": "county",
+   "districts": [
+    "E07000218",
+    "E07000219",
+    "E07000220",
+    "E07000221",
+    "E07000222"
+   ]
+  },
+  {
+   "code": "E10000032",
+   "name": "West Sussex",
+   "level": "county",
+   "districts": [
+    "E07000223",
+    "E07000224",
+    "E07000225",
+    "E07000226",
+    "E07000227",
+    "E07000228",
+    "E07000229"
+   ]
+  },
+  {
+   "code": "E10000034",
+   "name": "Worcestershire",
+   "level": "county",
+   "districts": [
+    "E07000234",
+    "E07000235",
+    "E07000236",
+    "E07000237",
+    "E07000238",
+    "E07000239"
+   ]
+  }
+ ]
+}

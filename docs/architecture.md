@@ -16,7 +16,7 @@ flowchart LR
     admin -- "publishes what a person<br/>has approved" --> api
 ```
 
-This is the intended shape. The service takes requests for checks, fetches the pages and keeps copies. It does not make a draft yet, and the Funding admin does not ask it for anything yet. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is the intended shape. The service takes requests for checks, fetches the pages, keeps copies and builds drafts. The Funding admin does not ask it for anything yet. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 Two rules follow from the design:
 
@@ -56,7 +56,9 @@ sequenceDiagram
     Note over V,D: In the background, one check at a time
     V->>D: Takes the next check and marks it as being checked
     V->>S: Fetches the page
-    V->>D: Saves the copy, then what came of the check
+    V->>D: Saves the copy
+    V->>V: Reads the funding data API's format and areas
+    V->>D: Builds the draft, and records what came of the check
     A->>V: GET /v1/checks/ID
     V-->>A: The check, and how it is getting on
 ```
@@ -64,7 +66,7 @@ sequenceDiagram
 1. `service/CheckService` takes the request. It holds other changes to the `checks` table while it looks for the same address and counts the person's requests, so two requests at once cannot get past either rule.
 2. `service/CheckWorker` runs by itself, a moment after it last ended, and does at most one check. It is not in a transaction.
 3. `service/CheckQueue` gives it the next check, and records what came of it. Each is a short transaction.
-4. A check that is started is held for three minutes, which is longer than a page can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well.
+4. A check that is started is held for four minutes, which is longer than a page and its draft can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well.
 5. Each check has a version, so only the latest to start it can record what came of it.
 
 ## How a page is fetched
@@ -86,7 +88,12 @@ sequenceDiagram
 5. For a site whose scheme pages share a layout, such as GOV.UK's finder or Find a Grant, a class that implements `SiteRules` reads what that layout gives. Its values are weighed up with the rest. A data item the site is known to get wrong is always unclear. The README lists the sites.
 6. Parts of the page about who can apply, or what the money is for, are kept for a person to read. There are limits on how many parts and values are kept, and how long each can be, which only a page made to cause trouble would reach.
 
-The result is not saved yet. That comes with drafts, in [FF-254](https://gov-uk.atlassian.net/browse/FF-254).
+## How a draft is built
+
+1. Once a page is read, `service/DraftService` asks `fundingdata/FundingDataClient` for the funding data API's specification and list of areas. That is done before any transaction, as it can take seconds. If the API cannot be read, the check is tried again later, and the page fetched again.
+2. In one transaction, the check is added to its draft, or to a new one, and finished.
+3. Every page of the draft is read again from its copy by `SchemeReader`, and `draft/DraftBuilder` puts what was read into the API's format, checked against the API's own rules. What a person has corrected is copied from the draft as it was.
+4. The result is saved in `drafts` as JSON, in the shape of `draft/DraftContent`.
 
 ## Profiles
 
@@ -109,6 +116,10 @@ The result is not saved yet. That comes with drafts, in [FF-254](https://gov-uk.
 | A value is read only where the page labels it | A number or a date in a sentence can be about something else, such as a past round or the size of the whole fund. A missing value costs a person a minute. A wrong one that is marked clear may not be noticed |
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
+| The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
+| A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
+| The copies of a draft's pages are removed after 30 days, decided or not | A shorter time than for other copies, agreed on 22 December 2026, to be confirmed with data protection colleagues. A draft older than that cannot be built again, so it is left as it is |
+| A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |
 | Checks are done one at a time | It keeps to one request at a time for any site with no further rules. A slow site holds up the checks after it for a few minutes at most, and nobody is waiting on a page for them |
 | A person is known by their short reference in the Funding admin | We are not approved to hold staff email addresses outside our own AWS account. The reference is enough to show who asked, and to limit how much one person can ask for |
 | One running copy of the validator | The worker and the time between requests to a site both rely on it. A second copy would need both to change |

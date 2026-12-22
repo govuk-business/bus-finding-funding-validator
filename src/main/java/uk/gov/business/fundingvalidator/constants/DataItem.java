@@ -1,5 +1,8 @@
 package uk.gov.business.fundingvalidator.constants;
 
+import java.util.Arrays;
+import java.util.Optional;
+
 /**
  * The data items of a scheme that the reading rules deal with, under their names in the funding data API. It is not the
  * full list of a scheme's data items, which only the API holds.
@@ -39,6 +42,13 @@ public enum DataItem {
     DataItem(String apiName, boolean needsJudgement) {
         this.apiName = apiName;
         this.needsJudgement = needsJudgement;
+    }
+
+    /** The data item with this name in the funding data API, if the reading rules deal with it. */
+    public static Optional<DataItem> named(String apiName) {
+        return Arrays.stream(values())
+                .filter(item -> item.apiName.equals(apiName))
+                .findFirst();
     }
 
     public String apiName() {

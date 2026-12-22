@@ -62,6 +62,9 @@ class CheckWorkerTest extends IntegrationTestBase {
     private CheckQueue queue;
 
     @Autowired
+    private DraftService draftService;
+
+    @Autowired
     private CheckWorker workerAsItIsSetUp;
 
     @Autowired
@@ -80,7 +83,7 @@ class CheckWorkerTest extends IntegrationTestBase {
         fetches.deleteAllInBatch();
         site = new StandInSite();
         client = site.client("https://www.example.org/contact", QUICK);
-        worker = new CheckWorker(queue, new PageFetchService(new PageReader(client, QUICK), fetches));
+        worker = new CheckWorker(queue, new PageFetchService(new PageReader(client, QUICK), fetches), draftService);
     }
 
     // Other tests remove every fetch, which a check would prevent.
@@ -183,7 +186,7 @@ class CheckWorkerTest extends IntegrationTestBase {
     }
 
     @Test
-    void checkLeftPartWayThroughIsStartedAgainAfterThreeMinutes() {
+    void checkLeftPartWayThroughIsStartedAgainAfterFourMinutes() {
         site.page(PAGE, "<p>One</p>").page(OTHER_PAGE, "<p>Two</p>");
         var first = ask(PAGE);
         var second = ask(OTHER_PAGE);
@@ -192,7 +195,7 @@ class CheckWorkerTest extends IntegrationTestBase {
         var started = check(first);
         assertThat(started.getState()).isEqualTo(CheckState.BEING_CHECKED);
         assertThat(started.getStartAfter())
-                .isBetween(Instant.now().plusSeconds(150), Instant.now().plusSeconds(180));
+                .isBetween(Instant.now().plusSeconds(210), Instant.now().plusSeconds(240));
 
         // Another copy of the validator could still be doing it, so it is left alone until then.
         worker.run();
@@ -288,7 +291,7 @@ class CheckWorkerTest extends IntegrationTestBase {
     @Test
     void errorInTheValidatorIsLoggedAndTheCheckIsTriedAgain(CapturedOutput output) throws Exception {
         var id = ask(PAGE);
-        var broken = new CheckWorker(queue, new PageFetchService(null, fetches));
+        var broken = new CheckWorker(queue, new PageFetchService(null, fetches), draftService);
 
         for (int i = 0; i < 3; i++) {
             broken.run();
@@ -339,7 +342,7 @@ class CheckWorkerTest extends IntegrationTestBase {
     }
 
     private UUID ask(String address) {
-        return service.request(address, PERSON).check().id();
+        return service.request(address, PERSON, null).check().id();
     }
 
     private CheckEntity check(UUID id) {

@@ -18,6 +18,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | ---- | ------- |
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/v1/checks` | Ask for a page to be checked, and see how checks are getting on. See [Checks](#checks) |
+| `/v1/drafts` | See the draft scheme built from the pages that were read. See [Drafts](#drafts) |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |
 | `/health` | Health check that returns status 200 with `"status":"UP"`, or status 503 if the database cannot be reached. `/health/liveness` and `/health/readiness` are also there for a platform that wants them |
@@ -33,9 +34,11 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, and removing old copies |
+| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, building drafts, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
 | `src/main/java/.../reading` | Picks out a scheme's details from the copy of a page, by code |
+| `src/main/java/.../draft` | Puts what was read from a draft's pages into the funding data API's format, and weighs it up |
+| `src/main/java/.../fundingdata` | Reads the funding data API's specification and list of areas, which a draft is checked against |
 | `src/main/java/.../jpa` | The classes that map the database's tables, and in `jpa/repository` those that read and write them |
 | `src/main/java/.../dto` | The published format of requests and responses |
 | `src/main/java/.../constants` | Fixed lists, and the role names |
@@ -67,6 +70,8 @@ It is set up to run beside the other services on one laptop:
 | Funding data API | 8080 | 5433 |
 | Funding validator | 8081 | 5434 |
 | Find funding or the Funding admin | 3000, or another set with `PORT` | None |
+
+To build drafts, run the funding data API too, and start the validator with `FUNDING_DATA_API_ADDRESS=http://localhost:8080` and `FUNDING_DATA_API_TOKEN` set to a token from the API's own `scripts/local-token.sh`, which has its read role. Without them, each check ends with `funding-data-not-set-up`.
 
 To stop the database, run `docker compose stop`. To delete it and start again, run `docker compose down --volumes`.
 
@@ -129,13 +134,14 @@ curl --request POST http://localhost:8081/v1/checks \
 - **Who asked** goes in the `X-Requested-By` header. It is the short reference the person has in the Funding admin's list of staff, never their email address. We are not approved to hold staff email addresses outside our own AWS account, so anything but a short reference is refused, by the database as well.
 - **The address** must be a secure web address. Any other is refused at once, with a reason that can be shown to the person. Where it leads is checked when the page is fetched.
 - **The same address** is not checked twice at once. If it is already waiting or being checked, the answer is that check, with status 200.
+- **The draft.** Once the page is read, it starts a new draft. To add it to a draft instead, such as a scheme's page on who can apply, send the draft's ID as `draftId`. See [Drafts](#drafts).
 - **One person** can ask for 30 checks in an hour. After that the answer is status 429, and `Retry-After` says how long to wait.
 
 | State | What it means |
 | ----- | ------------- |
 | `waiting` | It has not been started, or it will be tried again |
 | `being-checked` | The page is being fetched |
-| `ready-for-review` | The page has been read. There is no draft to review yet: that comes with [FF-254](https://gov-uk.atlassian.net/browse/FF-254) |
+| `ready-for-review` | The page has been read, and the draft built. `draftId` says which draft |
 | `could-not-be-checked` | It has ended without the page being read. `reason` says why |
 
 The reason is one of the [outcomes of fetching a page](#fetching-a-page), or one of these:
@@ -144,11 +150,11 @@ The reason is one of the [outcomes of fetching a page](#fetching-a-page), or one
 | ------ | ------------- |
 | `fetching-not-set-up` | `SITE_CONTACT` is not set, so no page is fetched |
 | `interrupted` | The check was started five times without ending, because the validator kept stopping |
+| `funding-data-not-set-up` | `FUNDING_DATA_API_ADDRESS` or `FUNDING_DATA_API_TOKEN` is not set, so no draft can be built |
+| `funding-data-not-available` | The funding data API could not be read, so the draft could not be built |
 | `validator-failed` | There was an error in the validator. Its log has the details |
 
-Checks are done one after another, so no site is read for two at once. After `timed-out`, `site-failed` or `validator-failed`, a page is tried again a minute later, and again five minutes after that. After any other reason it is not, because the answer would be the same. A check that was under way when the validator stopped is started again, three minutes after it was last started. That counts as one of its tries.
-
-A second page cannot be added to a draft yet, because there are no drafts.
+Checks are done one after another, so no site is read for two at once. After `timed-out`, `site-failed`, `funding-data-not-available` or `validator-failed`, a page is tried again a minute later, and again five minutes after that. After any other reason it is not, because the answer would be the same. A check that was under way when the validator stopped is started again, four minutes after it was last started. That counts as one of its tries.
 
 ## Fetching a page
 
@@ -160,7 +166,7 @@ A second page cannot be added to a draft yet, because there are no drafts.
 
 **How much it will take.** Up to 3 megabytes, 20 seconds for each request, and two minutes for a page altogether. It follows up to five redirects. A site that fails or takes too long is tried once more.
 
-**What it keeps.** The text of the page, with its headings, lists, tables, labels and links, and any data the page marks up for machines. Later steps need those to tell what each part of the text is. Scripts, styles, images and form fields are taken out, and so are email addresses and telephone numbers. People's names are taken out where the page shows that a name is a person's: after a label such as "Key contact" or a title such as "Dr", beside a contact detail, and in the data that says who wrote the page. A name in an ordinary sentence is not taken out, because code cannot tell it from the name of a scheme or a place. So a copy can still have some people's names in it, and must be treated as holding personal data. The copy is removed after 90 days, and a fingerprint of the text stays, to tell whether the page has changed.
+**What it keeps.** The text of the page, with its headings, lists, tables, labels and links, and any data the page marks up for machines. Later steps need those to tell what each part of the text is. Scripts, styles, images and form fields are taken out, and so are email addresses and telephone numbers. People's names are taken out where the page shows that a name is a person's: after a label such as "Key contact" or a title such as "Dr", beside a contact detail, and in the data that says who wrote the page. A name in an ordinary sentence is not taken out, because code cannot tell it from the name of a scheme or a place. So a copy can still have some people's names in it, and must be treated as holding personal data. The copy of one of a draft's pages is removed after 30 days, whether or not the draft has been approved or rejected. Any other copy is removed after 90 days. A fingerprint of the text stays, to tell whether the page has changed.
 
 A page that cannot be read is a result to record, not an error:
 
@@ -179,7 +185,7 @@ A page that cannot be read is a result to record, not an error:
 
 ## Reading a scheme's details
 
-`SchemeReader` picks out a scheme's details from the copy of any funding page. It uses code only, and fetches nothing. Nothing calls it yet: building a draft from what it reads is [FF-254](https://gov-uk.atlassian.net/browse/FF-254).
+`SchemeReader` picks out a scheme's details from the copy of any funding page. It uses code only, and fetches nothing. What it reads goes into a [draft](#drafts).
 
 Every data item gets one of four marks:
 
@@ -223,6 +229,59 @@ To add a site:
 
 If the site's layout changes, its rules find nothing and the general rules still read the page. Nothing fails, so look out for a site whose pages suddenly give fewer values.
 
+## Drafts
+
+A draft is one scheme, built from up to 10 pages that were read, in the format the funding data API takes. A person checks it, corrects it, and approves or rejects it in the Funding admin.
+
+| Request | Role | What it does |
+| ------- | ---- | ------------ |
+| `GET /v1/drafts/{id}` | `FUNDING_VALIDATOR__RO` | One draft: its pages, and each data item with its mark, values and evidence |
+| `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
+
+Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and list of areas, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
+
+| Draft state | What it means |
+| ----------- | ------------- |
+| `waiting-for-review` | A person has not decided yet. Pages can be added |
+| `approved`, `rejected` | A person has decided. Recording this is [FF-257](https://gov-uk.atlassian.net/browse/FF-257) |
+
+For each data item the draft has:
+
+- **`mark`**: one of the [four marks](#reading-a-schemes-details). Where pages give the same value, it is one value with the evidence from each. Where they differ, both are kept and the mark is `unclear`. It is also `unclear` where one page gives a short value and another has a part about it for a person to read.
+- **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is left out where it does not fit the API, and the mark is then `unclear`.
+- **`problems`**: why a value does not fit, in words that can be shown to the person.
+- **`correction`**: what a person has put instead. It is kept whenever the draft is built again.
+
+A value fits only where it is exactly what the API takes:
+
+- **Types and other lists of codes**: the site's words must be one of the codes, such as `grant`.
+- **Areas**: every area named must be on the API's list, named in full. "North East and North West" and "Redcar and Cleveland" are both read. A county is given as its districts, as the API needs. "North East England" is not read.
+- **Web addresses**: must start with `https://`.
+- **Amounts**: the least cannot be more than the most.
+- **Details for one type of funding**, such as the interest rate on a loan: where the type is clear and is another, the detail is `unclear`. The API publishes which details are for which type.
+- **Data items that need judgement**, such as sectors, keep the site's words with no value, for the person.
+
+The draft also has:
+
+- **`parts`**: the parts of the pages to read, such as "Who can apply", with the data items each may help to decide.
+- **`suggestedId`**: an ID made from the provider and the name, such as `example-council-growth-grant`, at most 60 characters. A person checks that it is not taken.
+- **`missing`**: the data items the API requires that have no value and no correction yet.
+
+To add a page to a draft:
+
+```sh
+curl --request POST http://localhost:8081/v1/checks \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --header "X-Requested-By: team-1" \
+  --json '{"address": "https://www.example.org/who-can-apply", "draftId": "ID-OF-THE-DRAFT"}'
+```
+
+- If the page is already one of the draft's, the answer is the check that read it, and it is not fetched again.
+- A draft that has been approved or rejected, or that has 10 pages, gets status 409, "Page not added". So does a page that is being checked for another draft at the time.
+- If the draft is approved or rejected while the page is being fetched, the page starts a new draft.
+
+Once the copy of any of a draft's pages has been removed, after 30 days, the draft cannot be built again without losing what that page said. It is left as it is: no page can be added to it, and reading again leaves it out and counts it in `leftAsTheyWere`. A page that was being checked for it starts a new draft.
+
 ## Settings
 
 All settings are environment variables. `src/main/resources/application.yml` lists them in one place.
@@ -233,7 +292,10 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `TOKEN_WRITE_KEYS` | The fingerprints of the public keys that can carry [the write role](#the-write-role), with commas or spaces between them. Each must be the fingerprint of a key in `TOKEN_PUBLIC_KEY`, or the validator does not start |
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-validator` unless set |
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
-| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
+| `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
+| `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. Whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
+| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
+| `DRAFT_PAGE_COPIES_KEPT_FOR` | How long the copy of one of a draft's pages is kept, whether or not the draft has been decided. `P30D`, 30 days, unless set. The same rule applies |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
@@ -276,6 +338,7 @@ The validator has a database of its own, which no other service reads or writes.
 | ----- | ------------- |
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
+| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 

@@ -31,7 +31,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
     @Test
     void specificationHasEveryEndpoint() {
         assertThat(specification().get("paths").propertyNames())
-                .containsExactlyInAnyOrder("/v1/checks", "/v1/checks/{id}");
+                .containsExactlyInAnyOrder("/v1/checks", "/v1/checks/{id}", "/v1/drafts/{id}", "/v1/drafts/read-again");
     }
 
     @Test
@@ -40,7 +40,11 @@ class OpenApiDocsTest extends IntegrationTestBase {
 
         assertThat(spec.toString())
                 .contains("\"waiting\",\"being-checked\",\"ready-for-review\",\"could-not-be-checked\"")
-                .contains("\"fetching-not-set-up\",\"interrupted\",\"validator-failed\"");
+                .contains(
+                        "\"fetching-not-set-up\",\"interrupted\",\"funding-data-not-set-up\",\"funding-data-not-available\","
+                                + "\"validator-failed\"")
+                .contains("\"waiting-for-review\",\"approved\",\"rejected\"")
+                .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"");
         assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))
                 .containsExactlyInAnyOrder("id", "address", "state", "requestedBy", "requestedAt");
         // The address has to be sent, and cannot be null.

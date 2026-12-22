@@ -1,5 +1,7 @@
 package uk.gov.business.fundingvalidator.constants;
 
+import com.fasterxml.jackson.annotation.JsonValue;
+
 /** What a person reviewing a scheme needs to know first about one of its data items. */
 public enum Mark {
     /** The page gives one value. */
@@ -20,6 +22,7 @@ public enum Mark {
         this.code = code;
     }
 
+    @JsonValue
     public String code() {
         return code;
     }
