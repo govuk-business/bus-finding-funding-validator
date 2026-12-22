@@ -20,6 +20,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.scheduling.config.ScheduledTaskHolder;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import tools.jackson.databind.node.ObjectNode;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
@@ -27,6 +28,7 @@ import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.DraftState;
 import uk.gov.business.fundingvalidator.constants.Mark;
 import uk.gov.business.fundingvalidator.constants.Roles;
+import uk.gov.business.fundingvalidator.draft.DraftContent;
 import uk.gov.business.fundingvalidator.dto.Check;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
@@ -46,6 +48,7 @@ import uk.gov.business.fundingvalidator.page.StandInSite;
 import uk.gov.business.fundingvalidator.service.CheckQueue;
 import uk.gov.business.fundingvalidator.service.CheckWorker;
 import uk.gov.business.fundingvalidator.service.DraftService;
+import uk.gov.business.fundingvalidator.service.DraftTextRemover;
 import uk.gov.business.fundingvalidator.service.PageCopyRemover;
 import uk.gov.business.fundingvalidator.service.PageFetchService;
 import uk.gov.business.fundingvalidator.service.RequestedBy;
@@ -88,6 +91,12 @@ class DraftResourceTest extends IntegrationTestBase {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private DraftTextRemover textRemover;
+
+    @Autowired
+    private ScheduledTaskHolder scheduledTasks;
 
     private StandInSite site;
     private SiteClient client;
@@ -405,6 +414,139 @@ class DraftResourceTest extends IntegrationTestBase {
             expectProblem(ask(PAGE + "/one-more", draftId), 409, "Page not added");
             // One already in it is still answered.
             ask(PAGE, draftId).expectStatus().isOk();
+        }
+    }
+
+    @Nested
+    class RemovingText {
+
+        private static final String WITH_PART = PAGE + "/with-part";
+
+        @Test
+        void textIsRemovedFromDraftsStartedThirtyDaysAgoWhetherOrNotDecided() {
+            site.page(
+                    WITH_PART,
+                    "<h1>Growth Grant</h1><h2>Who can apply</h2><p>Small firms near Sam Smith.</p>"
+                            + "<p>Closing date: 31 March 2027</p>");
+            UUID waiting = draftFrom(WITH_PART);
+            UUID approved = draftFrom(PAGE);
+            setState(approved, DraftState.APPROVED);
+            UUID recent = draftFrom(OTHER_PAGE);
+            ageDraft(waiting, 30);
+            ageDraft(approved, 31);
+            ageDraft(recent, 29);
+            var before = draft(waiting);
+            assertThat(before.parts()).isNotEmpty();
+
+            textRemover.remove();
+
+            var after = draft(waiting);
+            assertThat(after.textRemovedAt()).isNotNull();
+            assertThat(draft(approved).textRemovedAt()).isNotNull();
+            assertThat(draft(recent).textRemovedAt()).isNull();
+            assertThat(evidenceTexts(after)).isNotEmpty().containsOnlyNulls();
+            assertThat(evidenceTexts(draft(approved))).isNotEmpty().containsOnlyNulls();
+            assertThat(evidenceTexts(draft(recent))).isNotEmpty().doesNotContainNull();
+            assertThat(after.parts()).extracting(DraftContent.Part::heading).containsExactly("Who can apply");
+            // What was read from the pages is kept.
+            assertThat(after.items().get("closesOn").values().getFirst().value())
+                    .hasToString("\"2027-03-31\"");
+            assertThat(after.items().values())
+                    .flatExtracting(DraftContent.Item::values)
+                    .isNotEmpty()
+                    .extracting(DraftContent.FoundValue::asRead)
+                    .containsOnlyNulls();
+            assertThat(after.items()
+                            .get("closesOn")
+                            .values()
+                            .getFirst()
+                            .evidence()
+                            .getFirst()
+                            .address())
+                    .isEqualTo(WITH_PART);
+            assertThat(after.missing()).isEqualTo(before.missing());
+            assertThat(jdbcClient
+                            .sql("select count(*) from drafts where content::text like '%Sam Smith%'")
+                            .query(Integer.class)
+                            .single())
+                    .isZero();
+
+            var removedAt = after.textRemovedAt();
+            textRemover.remove();
+            assertThat(draft(waiting).textRemovedAt()).isEqualTo(removedAt);
+        }
+
+        @Test
+        void correctionsAreKept() {
+            UUID draftId = draftFrom(PAGE);
+            jdbcClient
+                    .sql(
+                            "update drafts set content = jsonb_set(content, '{items,closesOn,correction}', '\"2027-05-31\"')")
+                    .update();
+            ageDraft(draftId, 31);
+
+            textRemover.remove();
+
+            assertThat(draft(draftId).items().get("closesOn").correction()).hasToString("\"2027-05-31\"");
+        }
+
+        @Test
+        void draftWithoutItsTextIsLeftAsItIs() {
+            UUID draftId = draftFrom(PAGE);
+            ageDraft(draftId, 31);
+            textRemover.remove();
+            var before = draft(draftId);
+
+            expectProblem(ask(OTHER_PAGE, draftId), 409, "Page not added")
+                    .jsonPath("detail")
+                    .isEqualTo("The text from the draft's pages has been removed, so it cannot be built again. "
+                            + "Start a new draft");
+            var result = readAgain(Roles.WRITE)
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(DraftsReadAgain.class)
+                    .returnResult()
+                    .getResponseBody();
+
+            assertThat(result).isEqualTo(new DraftsReadAgain(0, 1));
+            assertThat(draft(draftId)).isEqualTo(before);
+        }
+
+        @Test
+        void pageForDraftWhoseTextIsRemovedMeanwhileStartsNewDraft() {
+            UUID draftId = draftFrom(PAGE);
+            var second = askFor(OTHER_PAGE, draftId);
+            ageDraft(draftId, 31);
+            textRemover.remove();
+
+            worker.run();
+
+            assertThat(read(second).draftId()).isNotNull().isNotEqualTo(draftId);
+            assertThat(draft(draftId).pages()).hasSize(1);
+        }
+
+        @Test
+        void removalRunsByItself() {
+            assertThat(scheduledTasks.getScheduledTasks())
+                    .anySatisfy(task -> assertThat(task.toString()).contains("DraftTextRemover.remove"));
+        }
+
+        private void ageDraft(UUID draftId, int days) {
+            jdbcClient
+                    .sql("update drafts set created_at = now() - make_interval(days => :days) where id = :id")
+                    .param("days", days)
+                    .param("id", draftId)
+                    .update();
+        }
+
+        private List<@Nullable String> evidenceTexts(Draft draft) {
+            var texts = new java.util.ArrayList<@Nullable String>();
+            draft.items()
+                    .values()
+                    .forEach(item -> item.values()
+                            .forEach(value -> value.evidence().forEach(evidence -> texts.add(evidence.text()))));
+            draft.parts().forEach(part -> texts.add(part.evidence().text()));
+            return texts;
         }
     }
 

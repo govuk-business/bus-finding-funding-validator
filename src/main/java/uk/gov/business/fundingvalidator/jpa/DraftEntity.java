@@ -31,6 +31,7 @@ public class DraftEntity {
 
     private Instant createdAt;
     private Instant builtAt;
+    private @Nullable Instant textRemovedAt;
 
     /** For the mapping library, which makes an empty one and fills it in. */
     protected DraftEntity() {}
@@ -46,6 +47,12 @@ public class DraftEntity {
     public void built(String content, Instant time) {
         this.content = content;
         this.builtAt = time;
+    }
+
+    /** Takes the text from its pages out of it. It is never built again after that. */
+    public void textRemoved(String content, Instant time) {
+        this.content = content;
+        this.textRemovedAt = time;
     }
 
     public UUID getId() {
@@ -66,5 +73,9 @@ public class DraftEntity {
 
     public Instant getBuiltAt() {
         return builtAt;
+    }
+
+    public @Nullable Instant getTextRemovedAt() {
+        return textRemovedAt;
     }
 }

@@ -25,6 +25,8 @@ A line that starts `Fetched a page` gives the outcome of a fetch and the identif
 
 `Old copies of pages could not be removed` means a removal failed. It is tried again every six hours. If it goes on, copies are being kept for longer than was agreed.
 
+`The text could not be removed from old drafts` means that removal failed. It is tried again every six hours. If it goes on, text is being kept for longer than was agreed.
+
 `A draft could not be built` means the funding data API could not be read, or `FUNDING_DATA_API_ADDRESS` or `FUNDING_DATA_API_TOKEN` is not set. The check is tried again in the first case.
 
 `Checked a page`, `A page will be tried again` and `Could not check a page` each give the identifier of the check in the `checks` table, and the last two say why.
@@ -39,7 +41,7 @@ A line that starts `Fetched a page` gives the outcome of a fetch and the identif
 - Every check ends with `funding-data-not-set-up`: `FUNDING_DATA_API_ADDRESS` or `FUNDING_DATA_API_TOKEN` is not set. Set them, and ask for the checks again.
 - Checks end with `funding-data-not-available`: the funding data API is down, or does not accept the token. Its health check and its log say which. A token that has expired or lost its read role needs replacing.
 - After a data item or a reading rule is added, drafts that are waiting for review are not changed until a developer calls `POST /v1/drafts/read-again`. Drafts whose copies have been removed, after 30 days, stay as they are.
-- A member of staff cannot add a page to a draft, with "The copies of the draft's pages have been removed": the draft is over 30 days old. Start a new draft from its pages.
+- A member of staff cannot add a page to a draft, with "The copies of the draft's pages have been removed": the draft is over 30 days old. "The text from the draft's pages has been removed" means the same. Start a new draft from its pages.
 
 ## Pages are not being fetched
 
@@ -56,5 +58,5 @@ It stops as it starts, with a message that names the setting, if:
 - `SITE_CONTACT` is set to something that is not a secure web address or an email address
 - `FUNDING_DATA_API_ADDRESS` is not a secure web address with no path
 - `FUNDING_DATA_API_TOKEN` has spaces or line breaks in it. The message never repeats the token
-- `PAGE_COPIES_KEPT_FOR` or `DRAFT_PAGE_COPIES_KEPT_FOR` is less than a day, or is not a length of time
+- `PAGE_COPIES_KEPT_FOR`, `DRAFT_PAGE_COPIES_KEPT_FOR` or `DRAFT_TEXT_KEPT_FOR` is less than a day, or is not a length of time
 - `DATABASE_URL` cannot be read. The message never repeats the password

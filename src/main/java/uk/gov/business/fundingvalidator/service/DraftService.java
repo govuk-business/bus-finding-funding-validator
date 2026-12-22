@@ -37,7 +37,7 @@ import uk.gov.business.fundingvalidator.reading.SchemeReader;
  * or when they are read again after a data item or a reading rule is added. What a person has corrected is kept.
  *
  * <p>A draft is never built again once the copy of any of its pages has been removed, as what that page said would be
- * lost. It is left as it is.
+ * lost, or once the text from its pages has been removed from it. It is left as it is.
  *
  * <p>The funding data API is read before any transaction starts, as it can take seconds. Two things can change a draft
  * at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other,
@@ -101,6 +101,7 @@ public class DraftService {
                     ? null
                     : drafts.findById(current.getDraftId())
                             .filter(one -> one.getState() == DraftState.WAITING_FOR_REVIEW)
+                            .filter(one -> one.getTextRemovedAt() == null)
                             .filter(one -> !checks.draftHasRemovedCopies(one.getId()))
                             .orElse(null);
             if (draft == null) {
@@ -159,6 +160,7 @@ public class DraftService {
                     draft.getState(),
                     checks.findPagesOfDraft(draft.getId(), CheckState.READY_FOR_REVIEW.code()),
                     draft.getBuiltAt(),
+                    draft.getTextRemovedAt(),
                     content.items(),
                     content.parts(),
                     content.suggestedId(),
@@ -166,8 +168,42 @@ public class DraftService {
         }));
     }
 
-    // False, with nothing saved, if the copy of any of its pages has been removed.
+    /**
+     * Takes the text from their pages out of the drafts started at or before a time, whether or not they have been
+     * decided. A draft that changes meanwhile is left for the next time.
+     *
+     * @return how many drafts it was taken out of
+     */
+    public int removeTextFromDraftsStartedBy(Instant time) {
+        int removed = 0;
+        for (UUID id : drafts.findIdsWithTextStartedBy(time)) {
+            try {
+                Boolean done = transaction.execute(_ -> drafts.findById(id)
+                        .filter(draft -> draft.getTextRemovedAt() == null)
+                        .map(draft -> {
+                            String content = draft.getContent().equals("{}")
+                                    ? draft.getContent()
+                                    : jsonMapper.writeValueAsString(
+                                            content(draft).withoutText());
+                            draft.textRemoved(content, now());
+                            drafts.saveAndFlush(draft);
+                            return true;
+                        })
+                        .orElse(false));
+                removed += Boolean.TRUE.equals(done) ? 1 : 0;
+            } catch (ObjectOptimisticLockingFailureException e) {
+                log.info(
+                        "A draft changed while its text was being removed, so it is left for next time. Draft: {}", id);
+            }
+        }
+        return removed;
+    }
+
+    // False, with nothing saved, if the text has been removed from it or the copy of any of its pages has been removed.
     private boolean build(DraftEntity draft, FundingData data) {
+        if (draft.getTextRemovedAt() != null) {
+            return false;
+        }
         List<CheckEntity> pages = pagesOf(draft.getId());
         Map<UUID, PageFetchEntity> fetched =
                 fetches
