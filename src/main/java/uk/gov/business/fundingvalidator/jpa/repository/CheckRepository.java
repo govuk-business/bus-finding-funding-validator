@@ -1,6 +1,7 @@
 package uk.gov.business.fundingvalidator.jpa.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +38,15 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
             where check.draftId = :draftId and check.state = :state
             order by check.finishedAt, check.id""")
     List<Draft.Page> findPagesOfDraft(UUID draftId, String state);
+
+    /** The addresses of the pages of these drafts, in the order they were added. */
+    @Query("""
+            select new uk.gov.business.fundingvalidator.jpa.repository.DraftPageAddress(
+                check.draftId, coalesce(fetch.finalAddress, fetch.requestedAddress))
+            from CheckEntity check join PageFetchEntity fetch on fetch.id = check.pageFetchId
+            where check.draftId in :draftIds and check.state = :state
+            order by check.finishedAt, check.id""")
+    List<DraftPageAddress> findPageAddressesOfDrafts(Collection<UUID> draftIds, String state);
 
     List<CheckEntity> findByOrderByRequestedAtDescIdDesc(Limit limit);
 

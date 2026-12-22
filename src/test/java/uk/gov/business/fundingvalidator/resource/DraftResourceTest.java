@@ -2,9 +2,11 @@ package uk.gov.business.fundingvalidator.resource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -26,13 +28,16 @@ import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.DraftState;
 import uk.gov.business.fundingvalidator.constants.Mark;
+import uk.gov.business.fundingvalidator.constants.MatchReason;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
+import uk.gov.business.fundingvalidator.dto.LikelyMatches;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
+import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
 import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData;
 import uk.gov.business.fundingvalidator.integration.IntegrationTestBase;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
@@ -420,6 +425,171 @@ class DraftResourceTest extends IntegrationTestBase {
 
             assertThat(draft(draftId).builtAt()).isEqualTo(before.builtAt());
         }
+    }
+
+    @Nested
+    class LikelyMatchesOfDraft {
+
+        // The draft from PAGE is "Growth Grant" from "Example Council".
+
+        @Test
+        void publishedSchemeAtTheSamePageIsALikelyMatch() {
+            fundingData.publish(
+                    new PublishedScheme("listed-grant", "Listed Under Another Name", "Someone", PAGE + "/"),
+                    new PublishedScheme("energy-grant", "Energy Efficiency Grant", "Example Council", null));
+            UUID draftId = draftFrom(PAGE);
+
+            assertThat(draft(draftId).likelyMatches().published())
+                    .containsExactly(new LikelyMatches.Published(
+                            "listed-grant",
+                            "Listed Under Another Name",
+                            "Someone",
+                            PAGE + "/",
+                            MatchReason.SAME_ADDRESS));
+        }
+
+        @Test
+        void publishedSchemesWithSimilarNamesAreLikelyMatchesTheSameProviderFirst() {
+            UUID draftId = draftFrom(PAGE);
+            fundingData.publish(
+                    new PublishedScheme(
+                            "growth-grant-hub", "Growth Grants", "Growth Hub", "https://hub.example/growth"),
+                    new PublishedScheme(
+                            "example-growth-grant",
+                            "Growth Grant (2027)",
+                            "Example City Council",
+                            "https://example.org/growth"));
+
+            assertThat(draft(draftId).likelyMatches().published())
+                    .extracting(LikelyMatches.Published::id, LikelyMatches.Published::reason)
+                    .containsExactly(
+                            tuple("example-growth-grant", MatchReason.SAME_PROVIDER_AND_SIMILAR_NAME),
+                            tuple("growth-grant-hub", MatchReason.SIMILAR_NAME));
+        }
+
+        @Test
+        void otherDraftsWaitingForReviewAreLikelyMatchesButNotDecidedOnes() {
+            UUID first = draftFrom(PAGE);
+            UUID second = draftFrom(PAGE);
+            UUID decided = draftFrom(PAGE);
+            setState(decided, DraftState.REJECTED);
+
+            var matches = draft(first).likelyMatches();
+            assertThat(matches.published()).isEmpty();
+            assertThat(matches.waitingForReview())
+                    .containsExactly(new LikelyMatches.WaitingForReview(
+                            second, "Growth Grant", "Example Council", List.of(PAGE), MatchReason.SAME_ADDRESS));
+        }
+
+        @Test
+        void draftWithNoLikelyMatchSaysSo() {
+            fundingData.publish(new PublishedScheme(
+                    "energy-grant", "Energy Efficiency Grant", "Example Council", "https://example.org/energy"));
+            UUID draftId = draftFrom(OTHER_PAGE);
+            draftFrom(PAGE);
+
+            var matches = draft(draftId).likelyMatches();
+            assertThat(matches.published()).isEmpty();
+            assertThat(matches.waitingForReview()).isEmpty();
+        }
+
+        @Test
+        void draftIsStillShownWhenThePublishedListCannotBeRead(CapturedOutput output) {
+            UUID first = draftFrom(PAGE);
+            UUID second = draftFrom(PAGE);
+
+            fundingData.fail(new FundingDataNotAvailableException("Down"));
+            var matches = draft(first).likelyMatches();
+            assertThat(matches.published()).isNull();
+            assertThat(matches.waitingForReview())
+                    .extracting(LikelyMatches.WaitingForReview::draftId)
+                    .containsExactly(second);
+            assertThat(output)
+                    .contains("The published list could not be read, so a draft is shown without it. Draft: " + first
+                            + ", reason: Down");
+
+            fundingData.fail(new FundingDataNotSetUpException());
+            assertThat(draft(first).likelyMatches().published()).isNull();
+        }
+
+        @Test
+        void aPersonsCorrectionIsWhatIsCompared() {
+            UUID draftId = draftFrom(PAGE);
+            jdbcClient
+                    .sql(
+                            "update drafts set content = jsonb_set(content, '{items,name,correction}', '\"Shop Front Grant\"')"
+                                    + " where id = :id")
+                    .param("id", draftId)
+                    .update();
+            fundingData.publish(
+                    new PublishedScheme("growth", "Growth Grant", "Someone", null),
+                    new PublishedScheme("shop-front", "Shop Front Grant", "Someone", null));
+
+            assertThat(draft(draftId).likelyMatches().published())
+                    .extracting(LikelyMatches.Published::id)
+                    .containsExactly("shop-front");
+        }
+
+        @Test
+        void correctedPageOrProviderIsWhatIsCompared() {
+            UUID draftId = draftFrom(PAGE);
+            correct(draftId, "url", "https://example.org/the-grant");
+            correct(draftId, "provider", "Other Body");
+            fundingData.publish(
+                    new PublishedScheme("at-the-page", "Something Else", "Someone", "https://example.org/the-grant"),
+                    new PublishedScheme("other-body", "Growth Grant", "Other Body", null),
+                    new PublishedScheme("example", "Growth Grant", "Example Council", null));
+
+            assertThat(draft(draftId).likelyMatches().published())
+                    .extracting(LikelyMatches.Published::id, LikelyMatches.Published::reason)
+                    .containsExactly(
+                            tuple("at-the-page", MatchReason.SAME_ADDRESS),
+                            tuple("other-body", MatchReason.SAME_PROVIDER_AND_SIMILAR_NAME),
+                            tuple("example", MatchReason.SIMILAR_NAME));
+        }
+
+        @Test
+        void atMostTenAreGivenMostAlikeFirst() {
+            UUID draftId = draftFrom(PAGE);
+            var published = new ArrayList<PublishedScheme>();
+            for (int i = 10; i < 22; i++) {
+                published.add(new PublishedScheme("grant-" + i, "Growth Grant Scheme", "Someone", null));
+            }
+            published.add(new PublishedScheme("exact", "Growth Grant", "Someone", null));
+            fundingData.publish(published.toArray(PublishedScheme[]::new));
+
+            assertThat(draft(draftId).likelyMatches().published())
+                    .extracting(LikelyMatches.Published::id)
+                    .hasSize(LikelyMatches.MOST)
+                    .startsWith("exact", "grant-10", "grant-11");
+        }
+
+        @Test
+        void decidedDraftHasNoneAndTheApiIsNotAsked() {
+            UUID draftId = draftFrom(PAGE);
+            setState(draftId, DraftState.APPROVED);
+            fundingData.fail(new IllegalStateException("Should not be asked"));
+
+            assertThat(draft(draftId).likelyMatches()).isNull();
+        }
+
+        @Test
+        void theApiIsNotAskedForADraftThatDoesNotExist() {
+            fundingData.fail(new IllegalStateException("Should not be asked"));
+
+            expectProblem(get("/v1/drafts/" + UUID.randomUUID()), 404, "Draft not found");
+        }
+    }
+
+    private void correct(UUID draftId, String item, String value) {
+        jdbcClient
+                .sql(
+                        "update drafts set content = jsonb_set(content, cast(:path as text[]), to_jsonb(cast(:value as text)))"
+                                + " where id = :id")
+                .param("path", "{items," + item + ",correction}")
+                .param("value", value)
+                .param("id", draftId)
+                .update();
     }
 
     // A draft from one page, read by the worker.

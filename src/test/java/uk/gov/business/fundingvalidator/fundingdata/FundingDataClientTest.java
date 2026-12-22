@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +26,7 @@ class FundingDataClientTest {
     private final Map<String, Answer> answers = new ConcurrentHashMap<>();
     private final Map<String, String> tokensSent = new ConcurrentHashMap<>();
     private HttpServer server;
+    private volatile Duration delay = Duration.ZERO;
 
     private record Answer(int status, String body) {}
 
@@ -37,6 +39,11 @@ class FundingDataClientTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
             String token = exchange.getRequestHeaders().getFirst("Authorization");
             tokensSent.put(path, token == null ? "none" : token);
             Answer answer = answers.getOrDefault(path, new Answer(404, "{}"));
@@ -97,6 +104,56 @@ class FundingDataClientTest {
 
         server.stop(0);
         assertNotAvailable(client, "The funding data API could not be read at /openapi.json");
+    }
+
+    @Test
+    void readsThePublishedSchemesWithTheToken() {
+        answers.put("/v1/schemes", new Answer(200, """
+                        {"example": false, "count": 3, "schemes": [
+                          {"id": "growth-grant", "name": "Growth Grant", "provider": "Example Council",
+                           "url": "https://example.org/growth", "type": "grant"},
+                          {"id": "no-page", "name": "No Page", "provider": "Example Council"},
+                          {"id": "no-name", "provider": "Example Council"}
+                        ]}"""));
+
+        var published = client("http://127.0.0.1:" + server.getAddress().getPort(), TOKEN)
+                .published();
+
+        assertThat(published)
+                .containsExactly(
+                        new PublishedScheme(
+                                "growth-grant", "Growth Grant", "Example Council", "https://example.org/growth"),
+                        new PublishedScheme("no-page", "No Page", "Example Council", null));
+        assertThat(tokensSent).containsExactlyEntriesOf(Map.of("/v1/schemes", "Bearer " + TOKEN));
+    }
+
+    @Test
+    void publishedSchemesNeedTheSettingsAndAList() {
+        String address = "http://127.0.0.1:" + server.getAddress().getPort();
+        assertThatThrownBy(() -> client(address, "").published()).isInstanceOf(FundingDataNotSetUpException.class);
+        assertThat(tokensSent).isEmpty();
+
+        answers.put("/v1/schemes", new Answer(200, "{\"schemes\": {}}"));
+        assertThatThrownBy(() -> client(address, TOKEN).published())
+                .isInstanceOf(FundingDataNotAvailableException.class)
+                .hasMessage("The funding data API sent no list of schemes");
+
+        answers.put("/v1/schemes", new Answer(403, "{}"));
+        assertThatThrownBy(() -> client(address, TOKEN).published())
+                .isInstanceOf(FundingDataNotAvailableException.class)
+                .hasMessage("The funding data API could not be read at /v1/schemes");
+    }
+
+    // A person is waiting for the draft, and the Funding admin waits 10 seconds.
+    @Test
+    void publishedSchemesAreGivenUpOnWithinSecondsWhenTheApiIsSlow() {
+        answers.put("/v1/schemes", new Answer(200, "{\"schemes\": []}"));
+        delay = FundingDataClient.ANSWERING_WHILE_SOMEONE_WAITS.plusSeconds(2);
+        var client = client("http://127.0.0.1:" + server.getAddress().getPort(), TOKEN);
+
+        long started = System.nanoTime();
+        assertThatThrownBy(client::published).isInstanceOf(FundingDataNotAvailableException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(6));
     }
 
     private static void assertNotAvailable(FundingDataClient client, String message) {

@@ -16,7 +16,7 @@ flowchart LR
     admin -- "publishes what a person<br/>has approved" --> api
 ```
 
-This is the intended shape. The service takes requests for checks, fetches the pages, keeps copies and builds drafts. The Funding admin does not ask it for anything yet. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is the intended shape. The service takes requests for checks, fetches the pages, keeps copies, builds drafts and looks for schemes that may be the same. The Funding admin asks for checks and shows drafts. Reviewing and publishing them are still to come. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 Two rules follow from the design:
 
@@ -97,6 +97,13 @@ sequenceDiagram
 5. After a data item or a reading rule is added, a developer builds every draft that is waiting for review again with `POST /v1/drafts/read-again`. Each draft is built in a transaction of its own, from the copies of its pages. Nothing is fetched.
 6. Two things can change a draft at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other. The one that finds the draft changed builds it once more. If it has changed again, a page being added is tried again later as `validator-failed`, and reading again leaves the draft as it was and counts it in `leftAsTheyWere`.
 
+## How likely matches are found
+
+1. When a draft waiting for review is read, `service/DraftService` asks `fundingdata/FundingDataClient` for the funding data API's published list. That is done before the transaction. A person is waiting, so it gives up after 2 seconds to connect or 4 to answer, well inside the Funding admin's 10 seconds. If the list cannot be read, the draft is given without it.
+2. In a read-only transaction, the draft, its pages and the other drafts waiting for review are read, with the other drafts' pages in one query.
+3. `matching/SameScheme` compares the draft with each published scheme and each other draft: first their pages, then their names and providers. The rules come from the North East spike ([FF-121](https://gov-uk.atlassian.net/browse/FF-121)) and TPX's prototype, and the tests hold the cases they got wrong.
+4. That is done after the transaction. The matches go into the answer, most alike first. They are not saved.
+
 ## Profiles
 
 | Profile | What it changes | Used |
@@ -121,6 +128,8 @@ sequenceDiagram
 | The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
 | Which details are for which type of funding is read from the funding data API | The API marks each detail that is only for one type of funding, such as the interest rate on a loan, in its published description (`x-for-type`). The validator reads the marks with the rest of the description, so it keeps no copy of the rule that could fall out of step |
 | A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |
+| Likely matches are worked out each time a draft is read, not saved with it or kept for a while | The published list and the other drafts change after a draft is built. A match saved with the draft, or a list kept for a minute, would miss a scheme published since, which is when two people are most likely to publish the same one. It costs one request to the API each time a person opens a draft |
+| Likely matches only suggest | The same scheme is often listed under different names, and different schemes can share a page or a name. A wrong match costs a person a moment, and a wrongly joined scheme could hide one from businesses |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |
 | A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |

@@ -44,7 +44,12 @@ public record Draft(
                 description =
                         "The data items a scheme must have before it can be published, and that have no value yet.",
                 requiredMode = REQUIRED)
-        List<String> missing) {
+        List<String> missing,
+
+        @Schema(
+                description = "Schemes that may be the same, for a person to check. Null once the draft has been "
+                        + "approved or rejected.")
+        @Nullable LikelyMatches likelyMatches) {
 
     /** @param checkId the check that read it */
     @Schema(description = "A page a draft was read from")
