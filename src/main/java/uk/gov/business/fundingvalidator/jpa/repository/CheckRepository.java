@@ -8,6 +8,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 
 public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
@@ -21,6 +22,28 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
     Optional<CheckEntity> findByAddressAndFinishedAtIsNull(String address);
 
     List<CheckEntity> findByRequestedByOrderByRequestedAtDesc(String person, Limit limit);
+
+    /** The draft's pages that have been read, in the order they were added. */
+    List<CheckEntity> findByDraftIdAndStateOrderByFinishedAtAscIdAsc(UUID draftId, String state);
+
+    /** Every check for the draft that has not ended without its page being read, including those still to do. */
+    List<CheckEntity> findByDraftIdAndStateNot(UUID draftId, String state);
+
+    /** Whether the copy of any of the draft's pages has been removed, so that it can no longer be built again. */
+    @Query(nativeQuery = true, value = """
+            select exists (
+              select 1 from checks join page_fetches on page_fetches.id = checks.page_fetch_id
+              where checks.draft_id = :draftId and checks.state = 'ready-for-review' and page_fetches.copy is null)""")
+    boolean draftHasRemovedCopies(UUID draftId);
+
+    /** The address and time of each of the draft's pages, without their copies. */
+    @Query("""
+            select new uk.gov.business.fundingvalidator.dto.Draft$Page(
+                check.id, coalesce(fetch.finalAddress, fetch.requestedAddress), fetch.fetchedAt)
+            from CheckEntity check join PageFetchEntity fetch on fetch.id = check.pageFetchId
+            where check.draftId = :draftId and check.state = :state
+            order by check.finishedAt, check.id""")
+    List<Draft.Page> findPagesOfDraft(UUID draftId, String state);
 
     List<CheckEntity> findByOrderByRequestedAtDescIdDesc(Limit limit);
 

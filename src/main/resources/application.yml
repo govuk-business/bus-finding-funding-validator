@@ -24,9 +24,16 @@ funding-validator:
     contact: ${SITE_CONTACT:}
     # How long the copy of a page is kept. What is removed cannot be put back.
     copies-kept-for: ${PAGE_COPIES_KEPT_FOR:P90D}
+    # How long the copy of a page that is part of a draft is kept, whether or not the draft has been decided.
+    draft-copies-kept-for: ${DRAFT_PAGE_COPIES_KEPT_FOR:P30D}
     # How long after the validator starts old copies are first removed, and how long between each time after that.
     first-removal-after: 1m
     removed-every: 6h
+  funding-data:
+    # The funding data API, which says what a scheme is and the values it can have. Without it no draft is built.
+    # A token with the role that reads, and no other.
+    address: ${FUNDING_DATA_API_ADDRESS:}
+    token: ${FUNDING_DATA_API_TOKEN:}
   checks:
     # How long after the validator starts it first looks for a check to do, and how long after each one ends.
     first-looked-for-after: 5s

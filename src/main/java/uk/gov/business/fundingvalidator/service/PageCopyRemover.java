@@ -31,9 +31,15 @@ public class PageCopyRemover {
             fixedDelayString = "${funding-validator.pages.removed-every}")
     public void remove() {
         try {
-            var time = ZonedDateTime.now(ZoneOffset.UTC).minus(properties.copiesKeptFor());
-            int copies = repository.removeCopiesFetchedBy(time.toInstant());
-            log.info("Removed copies of pages kept for {}. Copies removed: {}", properties.copiesKeptFor(), copies);
+            var now = ZonedDateTime.now(ZoneOffset.UTC);
+            int copies = repository.removeCopiesFetchedBy(
+                    now.minus(properties.copiesKeptFor()).toInstant(),
+                    now.minus(properties.draftCopiesKeptFor()).toInstant());
+            log.info(
+                    "Removed copies of pages kept for {}, or {} for a draft's pages. Copies removed: {}",
+                    properties.copiesKeptFor(),
+                    properties.draftCopiesKeptFor(),
+                    copies);
         } catch (RuntimeException e) {
             // Not thrown again, so that this is the only report of it. The next run tries again.
             log.error("Old copies of pages could not be removed", e);

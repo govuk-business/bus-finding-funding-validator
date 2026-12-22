@@ -18,6 +18,10 @@ public enum CheckProblem {
     FETCHING_NOT_SET_UP("fetching-not-set-up", false),
     /** It was started five times, and each time the validator stopped before it ended. */
     INTERRUPTED("interrupted", false),
+    /** The validator has not been told where the funding data API is, so no draft can be built. */
+    FUNDING_DATA_NOT_SET_UP("funding-data-not-set-up", false),
+    /** The funding data API could not be read, so no draft could be built. */
+    FUNDING_DATA_NOT_AVAILABLE("funding-data-not-available", true),
     /** An error in the validator itself. Its log has the details. */
     VALIDATOR_FAILED("validator-failed", true);
 

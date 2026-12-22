@@ -33,12 +33,25 @@ public class CheckEntity {
     private String requestedWithToken;
     private Instant requestedAt;
     private @Nullable Instant finishedAt;
+    private @Nullable UUID draftId;
 
     /** For the mapping library, which makes an empty one and fills it in. */
     protected CheckEntity() {}
 
     public CheckEntity(String address, String person, String service, String tokenId, Instant requestedAt) {
+        this(address, person, service, tokenId, requestedAt, null);
+    }
+
+    /** @param draftId the draft to add the page to. Null to start a new one */
+    public CheckEntity(
+            String address,
+            String person,
+            String service,
+            String tokenId,
+            Instant requestedAt,
+            @Nullable UUID draftId) {
         this.id = UUID.randomUUID();
+        this.draftId = draftId;
         this.address = address;
         this.state = CheckState.WAITING.code();
         this.startAfter = requestedAt;
@@ -61,7 +74,9 @@ public class CheckEntity {
         this.pageFetchId = pageFetchId;
     }
 
-    public void finish(UUID pageFetchId, Instant time) {
+    /** @param draftId the draft the page is now part of */
+    public void finish(UUID pageFetchId, UUID draftId, Instant time) {
+        this.draftId = draftId;
         state = CheckState.READY_FOR_REVIEW.code();
         this.pageFetchId = pageFetchId;
         finishedAt = time;
@@ -125,5 +140,14 @@ public class CheckEntity {
 
     public @Nullable Instant getFinishedAt() {
         return finishedAt;
+    }
+
+    public @Nullable Integer getVersion() {
+        return version;
+    }
+
+    /** The draft the page is for, or is part of once it has been read. Null if it is to start one. */
+    public @Nullable UUID getDraftId() {
+        return draftId;
     }
 }

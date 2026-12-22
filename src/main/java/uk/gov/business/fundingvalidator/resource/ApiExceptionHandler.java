@@ -15,9 +15,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import uk.gov.business.fundingvalidator.dto.Problem;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.service.AddressNotAcceptedException;
 import uk.gov.business.fundingvalidator.service.ApiException;
 import uk.gov.business.fundingvalidator.service.CheckNotFoundException;
+import uk.gov.business.fundingvalidator.service.DraftNotFoundException;
+import uk.gov.business.fundingvalidator.service.PageNotAddedException;
 import uk.gov.business.fundingvalidator.service.PersonNotGivenException;
 import uk.gov.business.fundingvalidator.service.TooManyChecksException;
 
@@ -45,6 +49,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case AddressNotAcceptedException _ ->
                 problem(HttpStatus.BAD_REQUEST, "Address not accepted", e.getMessage());
             case CheckNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Check not found", e.getMessage());
+            case DraftNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Draft not found", e.getMessage());
+            case PageNotAddedException _ -> problem(HttpStatus.CONFLICT, "Page not added", e.getMessage());
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
             case TooManyChecksException tooMany ->
                 ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
@@ -55,6 +61,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                         .body(new Problem(HttpStatus.TOO_MANY_REQUESTS, "Too many checks", e.getMessage()));
         };
+    }
+
+    /** The funding data API is needed to build a draft, and could not be read. */
+    @ExceptionHandler({FundingDataNotAvailableException.class, FundingDataNotSetUpException.class})
+    public ResponseEntity<Problem> handleNoFundingData(RuntimeException e) {
+        log.error("The funding data API could not be read", e);
+        return problem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Funding data not available",
+                "The funding data API could not be read, so no draft was built. Try again later");
     }
 
     /**

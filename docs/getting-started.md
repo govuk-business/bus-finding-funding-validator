@@ -55,7 +55,7 @@ Then ask it to check a page, with the example in the [README](../README.md#check
 curl -H "Authorization: Bearer $(scripts/local-token.sh)" http://localhost:8081/v1/checks
 ```
 
-The check ends with `fetching-not-set-up`, unless you started the validator with `SITE_CONTACT` set to an address where the owner of a site can reach you. Only do that to read a real page, and choose the page with care: it is someone else's site.
+The check ends with `fetching-not-set-up`, unless you started the validator with `SITE_CONTACT` set to an address where the owner of a site can reach you. Only do that to read a real page, and choose the page with care: it is someone else's site. It then ends with `funding-data-not-set-up`, unless the funding data API is running too: see the [README](../README.md#run-it-locally).
 
 The documentation page is at http://localhost:8081/docs.
 

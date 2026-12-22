@@ -61,7 +61,9 @@ public class CheckResource {
             description =
                     "Answers at once. The page is fetched in the background, which can take some minutes. Ask for "
                             + "the check to see how it is getting on.\n\nIf the address is already waiting or being checked, "
-                            + "the answer is that check, and no other is started. It says who asked first.\n\nOne person can "
+                            + "the answer is that check, and no other is started. It says who asked first.\n\nOnce the page "
+                            + "is read, it starts a draft, or is added to the draft given in `draftId`. If the page is already "
+                            + "one of that draft's, the answer is the check that read it.\n\nOne person can "
                             + "ask for " + CheckService.MOST_IN_AN_HOUR + " checks in an hour.\n\nRequires role "
                             + Roles.WRITE,
             responses = {
@@ -96,6 +98,16 @@ public class CheckResource {
                         description = NO_ROLE + Roles.WRITE,
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no draft with the ID given in `draftId`.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "The page cannot be added to the draft given in `draftId`: it has been approved "
+                                + "or rejected, it has as many pages as a draft can have, the copies of its pages have "
+                                + "been removed, or the page is already being checked for another draft.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
                         responseCode = "415",
                         description = "The request body is not sent as `application/json`.",
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
@@ -121,7 +133,7 @@ public class CheckResource {
             @RequestBody NewCheck newCheck,
             @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
         var requestedBy = RequestedBy.of(token.getSubject(), token.getId(), person);
-        CheckService.Requested requested = checkService.request(newCheck.address(), requestedBy);
+        CheckService.Requested requested = checkService.request(newCheck.address(), requestedBy, newCheck.draftId());
         return ResponseEntity.status(requested.isNew() ? HttpStatus.ACCEPTED : HttpStatus.OK)
                 .location(URI.create(PATH + "/" + requested.check().id()))
                 .body(requested.check());

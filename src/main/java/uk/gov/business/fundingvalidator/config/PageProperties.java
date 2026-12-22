@@ -14,10 +14,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *     validator starts, but fetches nothing
  * @param copiesKeptFor how long the copy of a page is kept, for example {@code P90D} for 90 days. What is removed
  *     cannot be put back, so the validator does not start if this is missing or is less than a day
+ * @param draftCopiesKeptFor how long the copy of a page that is part of a draft is kept, whether or not the draft has
+ *     been decided. The same rules apply
  */
 @ConfigurationProperties("funding-validator.pages")
 public record PageProperties(
-        @Nullable String contact, @Nullable Period copiesKeptFor) {
+        @Nullable String contact,
+        @Nullable Period copiesKeptFor,
+        @Nullable Period draftCopiesKeptFor) {
 
     // It is sent in a header, so nothing else is let through.
     private static final Pattern CONTACT =
@@ -28,11 +32,13 @@ public record PageProperties(
         if (!contact.isEmpty() && !CONTACT.matcher(contact).matches()) {
             throw new IllegalArgumentException("SITE_CONTACT must be a secure web address or an email address");
         }
-        if (copiesKeptFor == null
-                || copiesKeptFor.isNegative()
-                || (copiesKeptFor.toTotalMonths() < 1 && copiesKeptFor.getDays() < 1)) {
-            throw new IllegalArgumentException(
-                    "PAGE_COPIES_KEPT_FOR must be a day or more, for example P90D for 90 days");
+        checkTime(copiesKeptFor, "PAGE_COPIES_KEPT_FOR", "P90D for 90 days");
+        checkTime(draftCopiesKeptFor, "DRAFT_PAGE_COPIES_KEPT_FOR", "P30D for 30 days");
+    }
+
+    private static void checkTime(@Nullable Period time, String setting, String example) {
+        if (time == null || time.isNegative() || (time.toTotalMonths() < 1 && time.getDays() < 1)) {
+            throw new IllegalArgumentException(setting + " must be a day or more, for example " + example);
         }
     }
 
@@ -45,5 +51,10 @@ public record PageProperties(
     @Override
     public Period copiesKeptFor() {
         return requireNonNull(copiesKeptFor);
+    }
+
+    @Override
+    public Period draftCopiesKeptFor() {
+        return requireNonNull(draftCopiesKeptFor);
     }
 }

@@ -2,10 +2,13 @@ package uk.gov.business.fundingvalidator.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.FetchOutcome;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.page.FetchStoppedException;
@@ -22,10 +25,12 @@ public class CheckWorker {
 
     private final CheckQueue queue;
     private final PageFetchService pageFetchService;
+    private final DraftService draftService;
 
-    public CheckWorker(CheckQueue queue, PageFetchService pageFetchService) {
+    public CheckWorker(CheckQueue queue, PageFetchService pageFetchService, DraftService draftService) {
         this.queue = queue;
         this.pageFetchService = pageFetchService;
+        this.draftService = draftService;
     }
 
     @Scheduled(
@@ -59,9 +64,34 @@ public class CheckWorker {
             return;
         }
         if (fetch.getOutcome() == FetchOutcome.READ) {
-            queue.finish(check, fetch.getId());
+            addToDraft(check, fetch);
         } else {
             queue.fail(check, CheckProblem.of(fetch.getOutcome().code()), fetch.getId());
+        }
+    }
+
+    // The check is ready for review only once its draft is built. If the draft cannot be built, the page is fetched
+    // again when the check is tried again, as the copy may be out of date by then.
+    private void addToDraft(CheckEntity check, PageFetchEntity fetch) {
+        try {
+            draftService.addPage(check, fetch);
+        } catch (FundingDataNotSetUpException e) {
+            log.error("A draft could not be built. Check: {}. {}", check.getId(), e.getMessage());
+            queue.fail(check, CheckProblem.FUNDING_DATA_NOT_SET_UP, fetch.getId());
+        } catch (FundingDataNotAvailableException e) {
+            log.error("A draft could not be built. Check: {}", check.getId(), e);
+            queue.fail(check, CheckProblem.FUNDING_DATA_NOT_AVAILABLE, fetch.getId());
+        } catch (ObjectOptimisticLockingFailureException e) {
+            if (CheckEntity.class.getName().equals(e.getPersistentClassName())) {
+                // Another run of the worker has taken the check over, so it records what comes of it.
+                log.info("A check was taken over part way through. Check: {}", check.getId());
+            } else {
+                log.error("A draft could not be built. Check: {}", check.getId(), e);
+                queue.fail(check, CheckProblem.VALIDATOR_FAILED, fetch.getId());
+            }
+        } catch (RuntimeException e) {
+            log.error("A draft could not be built. Check: {}", check.getId(), e);
+            queue.fail(check, CheckProblem.VALIDATOR_FAILED, fetch.getId());
         }
     }
 }
