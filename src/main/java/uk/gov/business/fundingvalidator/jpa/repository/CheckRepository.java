@@ -29,13 +29,6 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
     /** Every check for the draft that has not ended without its page being read, including those still to do. */
     List<CheckEntity> findByDraftIdAndStateNot(UUID draftId, String state);
 
-    /** Whether the copy of any of the draft's pages has been removed, so that it can no longer be built again. */
-    @Query(nativeQuery = true, value = """
-            select exists (
-              select 1 from checks join page_fetches on page_fetches.id = checks.page_fetch_id
-              where checks.draft_id = :draftId and checks.state = 'ready-for-review' and page_fetches.copy is null)""")
-    boolean draftHasRemovedCopies(UUID draftId);
-
     /** The address and time of each of the draft's pages, without their copies. */
     @Query("""
             select new uk.gov.business.fundingvalidator.dto.Draft$Page(

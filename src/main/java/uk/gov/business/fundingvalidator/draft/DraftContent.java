@@ -66,48 +66,11 @@ public record DraftContent(
 
     /**
      * @param address the page
-     * @param text the words on the page. Null once the text from the draft's pages has been removed
+     * @param text the words on the page
      * @param readBy what read it: {@code code} for now
      * @param fetchedAt when the page was fetched
      */
-    public record Evidence(String address, @Nullable String text, String readBy, Instant fetchedAt) {
-
-        Evidence withoutText() {
-            return new Evidence(address, null, readBy, fetchedAt);
-        }
-    }
-
-    /**
-     * The same, without the text from the pages: the site's words for each value, and the words of each piece of
-     * evidence and of each part to read. The values in the API's format, the marks and the corrections are kept.
-     */
-    public DraftContent withoutText() {
-        var kept = new java.util.LinkedHashMap<String, Item>();
-        items.forEach((name, item) -> kept.put(
-                name,
-                new Item(
-                        item.mark(),
-                        item.values().stream()
-                                .map(value -> new FoundValue(
-                                        value.value(),
-                                        null,
-                                        value.evidence().stream()
-                                                .map(Evidence::withoutText)
-                                                .toList()))
-                                .toList(),
-                        item.problems(),
-                        item.correction())));
-        return new DraftContent(
-                kept,
-                parts.stream()
-                        .map(part -> new Part(
-                                part.heading(),
-                                part.mayAnswer(),
-                                part.evidence().withoutText()))
-                        .toList(),
-                suggestedId,
-                missing);
-    }
+    public record Evidence(String address, String text, String readBy, Instant fetchedAt) {}
 
     /** @param mayAnswer the data items it may help to decide, under their names in the API */
     public record Part(String heading, List<String> mayAnswer, Evidence evidence) {}

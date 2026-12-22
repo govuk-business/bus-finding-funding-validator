@@ -17,8 +17,7 @@ class PagePropertiesTest {
     @ParameterizedTest
     @ValueSource(strings = {"https://www.example.org/contact", "funding.team@example.org", ""})
     void contactIsWebAddressOrEmailAddressOrNotSet(String contact) {
-        assertThat(new PageProperties(" " + contact + " ", USUAL, USUAL).contact())
-                .isEqualTo(contact);
+        assertThat(new PageProperties(" " + contact + " ", USUAL).contact()).isEqualTo(contact);
     }
 
     @ParameterizedTest
@@ -26,7 +25,7 @@ class PagePropertiesTest {
             strings = {"http://www.example.org", "the funding team", "a@example.org\r\nX-Other: 1", "a@example.org)"})
     void contactThatIsNeitherStopsTheValidatorStarting(String contact) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new PageProperties(contact, USUAL, USUAL))
+                .isThrownBy(() -> new PageProperties(contact, USUAL))
                 .withMessageContaining("SITE_CONTACT");
     }
 
@@ -35,18 +34,13 @@ class PagePropertiesTest {
     @ValueSource(strings = {"P0D", "P-90D"})
     void timeThatIsMissingOrTooShortStopsTheValidatorStarting(@Nullable String keptFor) {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> new PageProperties("", keptFor == null ? null : Period.parse(keptFor), USUAL))
-                .withMessage("PAGE_COPIES_KEPT_FOR must be a day or more, for example P90D for 90 days");
-        assertThatIllegalArgumentException()
-                .isThrownBy(() -> new PageProperties("", USUAL, keptFor == null ? null : Period.parse(keptFor)))
-                .withMessage("DRAFT_PAGE_COPIES_KEPT_FOR must be a day or more, for example P30D for 30 days");
+                .isThrownBy(() -> new PageProperties("", keptFor == null ? null : Period.parse(keptFor)))
+                .withMessageContaining("PAGE_COPIES_KEPT_FOR");
     }
 
     @Test
     void timeCanBeGivenInDaysOrMonths() {
-        assertThat(new PageProperties("", Period.ofDays(1), USUAL).copiesKeptFor())
-                .isEqualTo(Period.ofDays(1));
-        assertThat(new PageProperties("", USUAL, Period.ofMonths(3)).draftCopiesKeptFor())
-                .isEqualTo(Period.ofMonths(3));
+        assertThat(new PageProperties("", Period.ofDays(1)).copiesKeptFor()).isEqualTo(Period.ofDays(1));
+        assertThat(new PageProperties("", Period.ofMonths(3)).copiesKeptFor()).isEqualTo(Period.ofMonths(3));
     }
 }
