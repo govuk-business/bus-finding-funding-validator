@@ -212,7 +212,7 @@ Some sites lay out every scheme page the same way, so more can be read from them
 | Site | Pages | What else is read | Known faults, always unclear |
 | ---- | ----- | ----------------- | ---------------------------- |
 | GOV.UK business finance support finder (`GovukFinder`) | `www.gov.uk/business-finance-support/...` | The finder's tags: type of support, region, industry, business stage and number of employees. The organisation's page, from the "Find out more" button | Region: some tags are wrong, such as a fund in Hampshire tagged as in the North East |
-| Find a Grant (`FindAGrant`) | `www.find-government-grants.service.gov.uk/grants/...` | The grant's details, from the data the page carries for its own script: funder, summary, locations, who can apply, least and most award, where to apply, and whether it is open, worked out from its dates | None known |
+| Find a Grant (`FindAGrant`) | `www.find-government-grants.service.gov.uk/grants/...` | The grant's details, from the data the page carries for its own script: funder, summary, locations, who can apply, least and most award, where to apply, and whether it is open, worked out from its dates | The closing date 31 March 2030, which the site gives to grants that are open all year |
 | North East Growth Hub (`NorthEastGrowthHub`) | `growthhub.northeast-ca.gov.uk/resource/...` | Categories, business stage, whether it is open, and the provider's link. The general rules already read its area, "Open to", grant size and deadline | Whether it is open: every scheme says "Open", including pages not updated for years |
 | Tees Valley business support directory (`TeesValley`) | `teesvalley-ca.gov.uk/business/business-support/...` | Location, business stage, sector, and the "Visit Website" and "Apply here" links | None known |
 
@@ -222,7 +222,7 @@ On these sites the site's own name is not taken for the provider, because each t
 
 To add a site:
 
-1. Write a class in `reading` that implements `SiteRules`. `covers` says which addresses are the site's scheme pages. `read` returns what the page says, using `SiteRules.add` so that each value keeps its evidence and blank values and links that are not to web pages are left out. Read only what the general rules miss. `oftenWrong` names any data item the site is known to get wrong.
+1. Write a class in `reading` that implements `SiteRules`. `covers` says which addresses are the site's scheme pages. `read` returns what the page says, using `SiteRules.add` so that each value keeps its evidence and blank values and links that are not to web pages are left out. Read only what the general rules miss. `oftenWrong` names any data item the site is known to get wrong, and `isPlaceholder` any value the site puts in when it has no real one.
 2. Add it to `SiteRules.SITES`.
 3. Add a test to `SiteRulesTest` with a made-up page in the shape of the site's own. Do not copy a real page: it may name people.
 4. Add a row to the table above.

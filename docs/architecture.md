@@ -85,7 +85,7 @@ sequenceDiagram
 2. `PageLine` splits the page into the lines a person would read, with what the tags say about each: a heading, a term in a list, a cell in a table. Menus and footers are left out.
 3. `Phrases` holds every label and heading that is looked for. `Dates` and `Amounts` read a value only where the words are a date or an amount and nothing else. `MachineData` reads the data marked up for search engines.
 4. What was found for each data item is weighed up. One value is clear, and two different values are both kept and marked unclear. A label that often means something else, such as "Funding available", is used only if there is no better one, and is always unclear.
-5. For a site whose scheme pages share a layout, such as GOV.UK's finder or Find a Grant, a class that implements `SiteRules` reads what that layout gives. Its values are weighed up with the rest. A data item the site is known to get wrong is always unclear. The README lists the sites.
+5. For a site whose scheme pages share a layout, such as GOV.UK's finder or Find a Grant, a class that implements `SiteRules` reads what that layout gives. Its values are weighed up with the rest. A data item the site is known to get wrong, or a value it puts in when it has no real one, is always unclear. The README lists the sites.
 6. Parts of the page about who can apply, or what the money is for, are kept for a person to read. There are limits on how many parts and values are kept, and how long each can be, which only a page made to cause trouble would reach.
 
 ## How a draft is built

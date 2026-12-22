@@ -33,6 +33,11 @@ interface SiteRules {
         return Set.of();
     }
 
+    /** Whether a value is one the site puts in when it has no real one, such as a date far ahead. It is marked unclear. */
+    default boolean isPlaceholder(DataItem item, @Nullable Value value) {
+        return false;
+    }
+
     static @Nullable SiteRules forPage(String address) {
         URI uri;
         try {

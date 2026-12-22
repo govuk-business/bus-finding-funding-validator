@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
@@ -19,15 +20,26 @@ import uk.gov.business.fundingvalidator.constants.DataItem;
  *
  * <p>The closing date is not read from the data. The data gives the minute after the grant closes, such as 1 April
  * at 00:00 for a grant that the page says closes at 11:59pm on 31 March. The general rules read the date the page shows.
+ *
+ * <p>Every grant must have a closing date, so one that is open all year is given 31 March 2030 instead. That date is
+ * marked unclear, for a person to check.
  */
 final class FindAGrant implements SiteRules {
 
     private static final ZoneId UK = ZoneId.of("Europe/London");
+    private static final Set<LocalDate> PLACEHOLDER_CLOSING_DATES = Set.of(LocalDate.of(2030, 3, 31));
     private static final Pattern ISO_DAY = Pattern.compile("\\d{4}-\\d{2}-\\d{2}(?:T[0-9:.+\\-Z]{0,30})?");
 
     @Override
     public boolean covers(String host, String path) {
         return host.equals("www.find-government-grants.service.gov.uk") && path.matches("/grants/[^/]+/?");
+    }
+
+    @Override
+    public boolean isPlaceholder(DataItem item, @Nullable Value value) {
+        return item == DataItem.CLOSES_ON
+                && value instanceof Value.Day day
+                && PLACEHOLDER_CLOSING_DATES.contains(day.date());
     }
 
     @Override
