@@ -27,6 +27,27 @@ GET {{baseUrl}}/info
     });
 %}
 
+### Asks search engines not to crawl the validator. Needs no token
+GET {{baseUrl}}/robots.txt
+
+> {%
+    client.test("Nothing may be crawled", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(response.body.includes("Disallow: /"), "no Disallow line");
+    });
+%}
+
+### The home page goes to the documentation. Needs no token
+# @no-redirect
+GET {{baseUrl}}/
+
+> {%
+    client.test("It goes to /docs", () => {
+        client.assert(response.status === 302, "status " + response.status);
+        client.assert(response.headers.valueOf("Location").endsWith("/docs"), "goes to " + response.headers.valueOf("Location"));
+    });
+%}
+
 ### No token: status 401, whether or not the path exists
 GET {{baseUrl}}/v1/no-such-path
 
@@ -83,6 +104,31 @@ Authorization: Bearer {{token}}
     client.test("The draft has every data item, each with a mark", () => {
         client.assert(response.status === 200, "status " + response.status + ". Is the check ready-for-review?");
         client.assert(response.body.items.name.mark !== undefined, "no mark for the name");
+    });
+%}
+
+### Add another page to that draft, such as its page on who can apply. Needs a token that can write
+POST {{baseUrl}}/v1/checks
+Authorization: Bearer {{token}}
+X-Requested-By: team-1
+Content-Type: application/json
+
+{"address": "https://www.example.org/who-can-apply", "draftId": "{{draft}}"}
+
+> {%
+    client.test("The page is added to the draft, or is already one of its pages", () => {
+        client.assert([200, 202].includes(response.status), "status " + response.status + ". Is the draft still waiting for review, with fewer than 10 pages?");
+    });
+%}
+
+### Build every draft that is waiting for review again. Needs a token that can write. For a developer, after a data item or a reading rule is added
+POST {{baseUrl}}/v1/drafts/read-again
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The drafts are built again", () => {
+        client.assert(response.status === 200, "status " + response.status + ". Is the funding data API running?");
+        client.assert(typeof response.body.drafts === "number", "no count of drafts");
     });
 %}
 
