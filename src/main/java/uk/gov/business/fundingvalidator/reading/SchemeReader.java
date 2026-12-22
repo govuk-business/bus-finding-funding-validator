@@ -488,7 +488,9 @@ public final class SchemeReader {
                                 .noneMatch(one -> one.value() instanceof Value.Text text
                                         && text.text().equals(part.evidence().text())));
         // Whichever rule read it.
-        boolean knownFault = site != null && site.oftenWrong().contains(item);
+        boolean knownFault = site != null
+                && (site.oftenWrong().contains(item)
+                        || found.stream().anyMatch(one -> site.isPlaceholder(item, one.value())));
         boolean clear = sure && certain && found.size() == 1 && !moreToRead && !knownFault;
         return new ItemReading(clear ? Mark.CLEAR : Mark.UNCLEAR, found);
     }

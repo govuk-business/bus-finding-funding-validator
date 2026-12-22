@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import uk.gov.business.fundingvalidator.constants.DataItem;
 import uk.gov.business.fundingvalidator.constants.Mark;
 import uk.gov.business.fundingvalidator.page.Copies;
@@ -112,6 +113,18 @@ class SiteRulesTest {
     }
 
     @Test
+    void placeholderOfOneSiteIsClearOnAnother() {
+        var teesValley = read(
+                "https://teesvalley-ca.gov.uk/business/business-support/made-up-fund/",
+                "<h1>Made-up Fund</h1><p>Closing date: 31 March 2030</p>");
+        var other = read(
+                "https://www.example.gov.uk/made-up-fund", "<h1>Made-up Fund</h1><p>Closing date: 31 March 2030</p>");
+
+        assertClear(teesValley, CLOSES_ON, new Value.Day(LocalDate.of(2030, 3, 31)));
+        assertClear(other, CLOSES_ON, new Value.Day(LocalDate.of(2030, 3, 31)));
+    }
+
+    @Test
     void detailThatIsBlankIsNotAValue() {
         var hub = read(
                 "https://growthhub.northeast-ca.gov.uk/resource/made-up-grant",
@@ -132,8 +145,12 @@ class SiteRulesTest {
         private static final String ADDRESS = "https://www.find-government-grants.service.gov.uk/grants/made-up-fund-1";
 
         private static String page(String fields) {
+            return page(fields, "31 March 2027");
+        }
+
+        private static String page(String fields, String closes) {
             return "<title>Made-up Fund</title><h1>Made-up Fund</h1>"
-                    + "<p>Closing date: 31 March 2027, 11:59pm</p>"
+                    + "<p>Closing date: " + closes + ", 11:59pm</p>"
                     + "<script id=\"__NEXT_DATA__\" type=\"application/json\">"
                     + "{\"props\": {\"pageProps\": {\"grantDetail\": {\"fields\": {" + fields + "}}}}}</script>";
         }
@@ -167,6 +184,22 @@ class SiteRulesTest {
         @Test
         void closingDateIsTheOneThePageShows() {
             assertClear(read(ADDRESS, page(GRANT)), CLOSES_ON, new Value.Day(LocalDate.of(2027, 3, 31)));
+        }
+
+        @Test
+        void closingDateGivenToGrantsOpenAllYearIsUnclear() {
+            var reading = read(ADDRESS, page(GRANT.replace("2027-04-01T00:00", "2030-04-01T00:00"), "31 March 2030"));
+
+            assertUnclear(reading, CLOSES_ON, new Value.Day(LocalDate.of(2030, 3, 31)));
+            // The data agrees, so the grant is still open.
+            assertClear(reading, STATUS, text("open"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"30 March 2030", "1 April 2030", "31 March 2029"})
+        void closingDateNearThePlaceholderIsClear(String closes) {
+            assertThat(read(ADDRESS, page(GRANT, closes)).item(CLOSES_ON).mark())
+                    .isEqualTo(Mark.CLEAR);
         }
 
         @ParameterizedTest
