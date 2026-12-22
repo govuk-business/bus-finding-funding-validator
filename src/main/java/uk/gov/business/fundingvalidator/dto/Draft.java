@@ -28,6 +28,12 @@ public record Draft(
         Instant builtAt,
 
         @Schema(
+                description = "When the text from its pages was removed: the words of the evidence, and of the parts "
+                        + "to read, and the site's words for each value. The values and corrections are kept. Null until "
+                        + "then.")
+        @Nullable Instant textRemovedAt,
+
+        @Schema(
                 description = "Every data item the funding data API has for a scheme, under its name in the API. "
                         + "`mark` is `clear`, `unclear`, `page-does-not-say` or `for-person-to-decide`.",
                 requiredMode = REQUIRED)

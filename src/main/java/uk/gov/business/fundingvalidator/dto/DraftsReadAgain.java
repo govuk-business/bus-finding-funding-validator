@@ -10,7 +10,7 @@ public record DraftsReadAgain(
         int drafts,
 
         @Schema(
-                description = "How many were left as they were: the copies of their pages have been removed, or "
-                        + "they kept changing while they were being built.",
+                description = "How many were left as they were: the copies of their pages or the text from them "
+                        + "have been removed, or they kept changing while they were being built.",
                 requiredMode = REQUIRED)
         int leftAsTheyWere) {}

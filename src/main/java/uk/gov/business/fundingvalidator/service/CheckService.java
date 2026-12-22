@@ -104,6 +104,10 @@ public class CheckService {
             throw new PageNotAddedException(
                     "The draft has been " + draft.getState().code() + ", so no page can be added");
         }
+        if (draft.getTextRemovedAt() != null) {
+            throw new PageNotAddedException(
+                    "The text from the draft's pages has been removed, so it cannot be built again. Start a new draft");
+        }
         if (repository.draftHasRemovedCopies(draftId)) {
             throw new PageNotAddedException(
                     "The copies of the draft's pages have been removed, so it cannot be built again. Start a new draft");

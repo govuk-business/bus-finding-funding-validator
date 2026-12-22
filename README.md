@@ -282,6 +282,8 @@ curl --request POST http://localhost:8081/v1/checks \
 
 Once the copy of any of a draft's pages has been removed, after 30 days, the draft cannot be built again without losing what that page said. It is left as it is: no page can be added to it, and reading again leaves it out and counts it in `leftAsTheyWere`. A page that was being checked for it starts a new draft.
 
+A draft also holds text from its pages: the site's words for each value (`asRead`), the words of each piece of evidence, and the parts to read. Like a copy, that text can have people's names in it. It is removed 30 days after the draft was started, whether or not the draft has been decided, and `textRemovedAt` says when. The values in the API's format, marks, corrections, addresses and headings are kept. The draft is then left as it is, in the same way.
+
 ## Settings
 
 All settings are environment variables. `src/main/resources/application.yml` lists them in one place.
@@ -295,6 +297,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. Whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
 | `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
+| `DRAFT_TEXT_KEPT_FOR` | How long the text from a draft's pages is kept in the draft, from when the draft was started, whether or not it has been decided. `P30D`, 30 days, unless set. The same rule applies |
 | `DRAFT_PAGE_COPIES_KEPT_FOR` | How long the copy of one of a draft's pages is kept, whether or not the draft has been decided. `P30D`, 30 days, unless set. The same rule applies |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
@@ -338,7 +341,7 @@ The validator has a database of its own, which no other service reads or writes.
 | ----- | ------------- |
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
-| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in |
+| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in. `text_removed_at` says when the text from its pages was taken out |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 

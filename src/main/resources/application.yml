@@ -29,6 +29,10 @@ funding-validator:
     # How long after the validator starts old copies are first removed, and how long between each time after that.
     first-removal-after: 1m
     removed-every: 6h
+  drafts:
+    # How long the text from a draft's pages is kept in the draft, from when it was started, whether or not it has
+    # been decided. What is removed cannot be put back.
+    text-kept-for: ${DRAFT_TEXT_KEPT_FOR:P30D}
   funding-data:
     # The funding data API, which says what a scheme is and the values it can have. Without it no draft is built.
     # A token with the role that reads, and no other.
