@@ -235,7 +235,7 @@ A draft is one scheme, built from up to 10 pages that were read, in the format t
 
 | Request | Role | What it does |
 | ------- | ---- | ------------ |
-| `GET /v1/drafts/{id}` | `FUNDING_VALIDATOR__RO` | One draft: its pages, and each data item with its mark, values and evidence |
+| `GET /v1/drafts/{id}` | `FUNDING_VALIDATOR__RO` | One draft: its pages, each data item with its mark, values and evidence, and the [schemes that may be the same](#likely-matches) |
 | `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
 
 Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and list of areas, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
@@ -266,6 +266,23 @@ The draft also has:
 - **`parts`**: the parts of the pages to read, such as "Who can apply", with the data items each may help to decide.
 - **`suggestedId`**: an ID made from the provider and the name, such as `example-council-growth-grant`, at most 60 characters. A person checks that it is not taken.
 - **`missing`**: the data items the API requires that have no value and no correction yet.
+- **`likelyMatches`**: schemes that may be the same, described below.
+
+### Likely matches
+
+Each time a draft waiting for review is read, the validator looks for schemes that may be the same as it, so that a person does not publish a scheme twice. It looks at the funding data API's published list, which it reads at that moment, and at the other drafts waiting for review. Nothing is joined or dropped: the person decides.
+
+`likelyMatches` has two lists, `published` and `waitingForReview`. Each has the most alike first, and at most 10. Each match has a `reason`:
+
+| Reason | What it means |
+| ------ | ------------- |
+| `same-address` | One of the draft's pages, or the page the draft gives as the scheme's own, is the other scheme's page. Addresses are compared without `www.`, a final slash or the part after `#`. A home page is not used, as it names a provider rather than a scheme |
+| `same-provider-and-similar-name` | The names are nearly the same, and so are the providers |
+| `similar-name` | The names are nearly the same, but the providers differ or one is not known |
+
+Names are nearly the same when they share most of their words, and most of the words that say which scheme it is. Words that many names share, such as "business", "fund" or "north", are left out of the second count. So "Growth Guarantee Scheme (GGS)" and "Growth Guarantee Scheme" are nearly the same, and "North East Commercial Property Investment Fund" and "North East Property Fund" are not. A name made only of such words, such as "The North East Fund", matches only the same name from the same provider. Where a person has corrected the name, the provider or the scheme's page, the correction is compared.
+
+If the published list cannot be read within a few seconds, `published` is `null` and the rest of the draft is given as usual. Once a draft has been approved or rejected, `likelyMatches` is `null`. Addresses that were rejected before come with [FF-257](https://gov-uk.atlassian.net/browse/FF-257), which records decisions.
 
 To add a page to a draft:
 

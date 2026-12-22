@@ -2,6 +2,9 @@ package uk.gov.business.fundingvalidator.fundingdata;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -22,17 +25,28 @@ public class FundingDataClient implements FundingDataSource {
     private static final Duration CONNECTING = Duration.ofSeconds(10);
     private static final Duration ANSWERING = Duration.ofSeconds(20);
 
+    // The published list is read while a person waits for a draft, and the Funding admin waits 10 seconds. A slow
+    // API must leave the list out well before then, not lose the draft.
+    static final Duration CONNECTING_WHILE_SOMEONE_WAITS = Duration.ofSeconds(2);
+    static final Duration ANSWERING_WHILE_SOMEONE_WAITS = Duration.ofSeconds(4);
+
     private final FundingDataProperties properties;
     private final JsonMapper jsonMapper;
     private final RestClient client;
+    private final RestClient quickClient;
 
     public FundingDataClient(FundingDataProperties properties, JsonMapper jsonMapper) {
         this.properties = properties;
         this.jsonMapper = jsonMapper;
+        this.client = client(properties, CONNECTING, ANSWERING);
+        this.quickClient = client(properties, CONNECTING_WHILE_SOMEONE_WAITS, ANSWERING_WHILE_SOMEONE_WAITS);
+    }
+
+    private static RestClient client(FundingDataProperties properties, Duration connecting, Duration answering) {
         var factory = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(CONNECTING).build());
-        factory.setReadTimeout(ANSWERING);
-        this.client = RestClient.builder()
+                HttpClient.newBuilder().connectTimeout(connecting).build());
+        factory.setReadTimeout(answering);
+        return RestClient.builder()
                 .requestFactory(factory)
                 .baseUrl(properties.address())
                 .build();
@@ -40,15 +54,44 @@ public class FundingDataClient implements FundingDataSource {
 
     @Override
     public FundingData read() {
-        if (properties.address().isEmpty() || properties.token().isEmpty()) {
-            throw new FundingDataNotSetUpException();
-        }
-        JsonNode specification = get("/openapi.json", false);
-        JsonNode lists = get("/v1/lists", true);
+        needsSettings();
+        JsonNode specification = get(client, "/openapi.json", false);
+        JsonNode lists = get(client, "/v1/lists", true);
         return new FundingData(SchemeFormat.of(specification), AreaList.of(lists));
     }
 
-    private JsonNode get(String path, boolean withToken) {
+    @Override
+    public List<PublishedScheme> published() {
+        needsSettings();
+        JsonNode schemes = get(quickClient, "/v1/schemes", true).path("schemes");
+        if (!schemes.isArray()) {
+            throw new FundingDataNotAvailableException("The funding data API sent no list of schemes");
+        }
+        var published = new ArrayList<PublishedScheme>();
+        for (JsonNode scheme : schemes) {
+            String id = text(scheme, "id");
+            String name = text(scheme, "name");
+            String provider = text(scheme, "provider");
+            // The API always gives these. One that does not cannot be matched, so it is left out.
+            if (id != null && name != null && provider != null) {
+                published.add(new PublishedScheme(id, name, provider, text(scheme, "url")));
+            }
+        }
+        return published;
+    }
+
+    private void needsSettings() {
+        if (properties.address().isEmpty() || properties.token().isEmpty()) {
+            throw new FundingDataNotSetUpException();
+        }
+    }
+
+    private static @Nullable String text(JsonNode scheme, String name) {
+        JsonNode value = scheme.path(name);
+        return value.isString() ? value.asString() : null;
+    }
+
+    private JsonNode get(RestClient client, String path, boolean withToken) {
         try {
             String body = client.get()
                     .uri(path)

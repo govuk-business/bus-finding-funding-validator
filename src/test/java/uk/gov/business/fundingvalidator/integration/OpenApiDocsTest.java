@@ -44,7 +44,8 @@ class OpenApiDocsTest extends IntegrationTestBase {
                         "\"fetching-not-set-up\",\"interrupted\",\"funding-data-not-set-up\",\"funding-data-not-available\","
                                 + "\"validator-failed\"")
                 .contains("\"waiting-for-review\",\"approved\",\"rejected\"")
-                .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"");
+                .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"")
+                .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"");
         assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))
                 .containsExactlyInAnyOrder("id", "address", "state", "requestedBy", "requestedAt");
         // The address has to be sent, and cannot be null.
