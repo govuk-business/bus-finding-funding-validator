@@ -94,6 +94,8 @@ sequenceDiagram
 2. In one transaction, the check is added to its draft, or to a new one, and finished.
 3. Every page of the draft is read again from its copy by `SchemeReader`, and `draft/DraftBuilder` puts what was read into the API's format, checked against the API's own rules. What a person has corrected is copied from the draft as it was.
 4. The result is saved in `drafts` as JSON, in the shape of `draft/DraftContent`.
+5. After a data item or a reading rule is added, a developer builds every draft that is waiting for review again with `POST /v1/drafts/read-again`. Each draft is built in a transaction of its own, from the copies of its pages. Nothing is fetched.
+6. Two things can change a draft at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other. The one that finds the draft changed builds it once more. If it has changed again, a page being added is tried again later as `validator-failed`, and reading again leaves the draft as it was and counts it in `leftAsTheyWere`.
 
 ## Profiles
 
@@ -117,6 +119,8 @@ sequenceDiagram
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
 | The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
+| Which details are for which type of funding is read from the funding data API | The API marks each detail that is only for one type of funding, such as the interest rate on a loan, in its published description (`x-for-type`). The validator reads the marks with the rest of the description, so it keeps no copy of the rule that could fall out of step |
+| A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |
 | A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |

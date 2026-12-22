@@ -1,8 +1,8 @@
 # Funding validator (bus-finding-funding-validator)
 
-A service that will read a web page about a funding scheme, pick out the scheme's details and prepare a draft for a person to review in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin). It suggests, and a person decides: it never changes the published list of schemes. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
+A service that reads a web page about a funding scheme, picks out the scheme's details and prepares a draft for a person to review in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin). It suggests, and a person decides: it never changes the published list of schemes. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. So far it takes [requests to check a page](#checks), and [fetches the page and keeps a copy](#fetching-a-page) in the background. It does not read a scheme's details from the copy yet: that is the next part. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is a prototype. It takes [requests to check a page](#checks). In the background it [fetches the page and keeps a copy](#fetching-a-page), [reads the scheme's details from the copy](#reading-a-schemes-details) by code, and [builds a draft](#drafts) in the funding data API's format, with each value beside the text it came from. More pages can be added to the same draft. It does not use AI yet, it is not deployed, and the Funding admin does not call it yet, so for now it is used through its own API. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 It is written in Java 25 and [Spring Boot](https://spring.io/projects/spring-boot), with the structure and conventions of the [funding data API](https://github.com/govuk-business/bus-finding-funding-api).
 
@@ -25,7 +25,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `/info` | The build number and commit the service was built from |
 | `/robots.txt` | Stops search engines crawling the service |
 
-- Any path not in the table needs a token, so a new endpoint cannot be left open by mistake.
+- `/v1/checks` and `/v1/drafts` need a token. So does any path not in the table, so a new endpoint cannot be left open by mistake. The others in the table need none.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format.
 - Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
 
@@ -248,7 +248,7 @@ Each time a page is added, the draft is built again from all of its pages. The v
 For each data item the draft has:
 
 - **`mark`**: one of the [four marks](#reading-a-schemes-details). Where pages give the same value, it is one value with the evidence from each. Where they differ, both are kept and the mark is `unclear`. It is also `unclear` where one page gives a short value and another has a part about it for a person to read.
-- **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is left out where it does not fit the API, and the mark is then `unclear`.
+- **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is `null` where it does not fit the API, and the mark is then `unclear`.
 - **`problems`**: why a value does not fit, in words that can be shown to the person.
 - **`correction`**: what a person has put instead. It is kept whenever the draft is built again.
 
