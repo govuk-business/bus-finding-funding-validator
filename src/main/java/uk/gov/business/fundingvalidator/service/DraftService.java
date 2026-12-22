@@ -36,8 +36,8 @@ import uk.gov.business.fundingvalidator.reading.SchemeReader;
  * Builds drafts from the pages that have been read. A draft is built again from all of its pages whenever one is added,
  * or when they are read again after a data item or a reading rule is added. What a person has corrected is kept.
  *
- * <p>A draft is never built again once the copy of any of its pages has been removed, as what that page said would be
- * lost, or once the text from its pages has been removed from it. It is left as it is.
+ * <p>The copies of a draft's pages are kept, so that it can always be built again. How long they are kept is not
+ * agreed yet.
  *
  * <p>The funding data API is read before any transaction starts, as it can take seconds. Two things can change a draft
  * at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other,
@@ -81,8 +81,8 @@ public class DraftService {
 
     /**
      * Adds a page that has been read to the draft it was asked for, or to a new one, and builds the draft again. The
-     * check is then ready for review. If the draft it was asked for has been approved or rejected since, or the copies
-     * of its pages have been removed, the page starts a new one.
+     * check is then ready for review. If the draft it was asked for has been approved or rejected since, the page starts
+     * a new one.
      *
      * <p>The check given is not changed, so that what came of it can still be recorded if this fails.
      *
@@ -101,17 +101,12 @@ public class DraftService {
                     ? null
                     : drafts.findById(current.getDraftId())
                             .filter(one -> one.getState() == DraftState.WAITING_FOR_REVIEW)
-                            .filter(one -> one.getTextRemovedAt() == null)
-                            .filter(one -> !checks.draftHasRemovedCopies(one.getId()))
                             .orElse(null);
             if (draft == null) {
                 draft = drafts.save(new DraftEntity("{}", now()));
             }
             queue.finish(current, fetch.getId(), draft.getId());
-            if (!build(draft, data)) {
-                // A copy was removed since the draft was chosen. Tried once more, when the page starts a new draft.
-                throw new ObjectOptimisticLockingFailureException(DraftEntity.class, draft.getId());
-            }
+            build(draft, data);
             return draft.getId();
         }));
         // Only once it is recorded.
@@ -132,13 +127,15 @@ public class DraftService {
         for (UUID id : drafts.findIdsByState(DraftState.WAITING_FOR_REVIEW.code())) {
             // Each in a transaction of its own, so that one that has changed meanwhile does not stop the rest.
             try {
-                Outcome done = onceMoreIfDraftChanged(() -> transaction.execute(_ -> drafts.findById(id)
+                Boolean done = onceMoreIfDraftChanged(() -> transaction.execute(_ -> drafts.findById(id)
                         // It may have been approved or rejected since the list was made.
                         .filter(draft -> draft.getState() == DraftState.WAITING_FOR_REVIEW)
-                        .map(draft -> build(draft, data) ? Outcome.BUILT : Outcome.LEFT)
-                        .orElse(Outcome.DECIDED)));
-                built += done == Outcome.BUILT ? 1 : 0;
-                left += done == Outcome.LEFT ? 1 : 0;
+                        .map(draft -> {
+                            build(draft, data);
+                            return true;
+                        })
+                        .orElse(false)));
+                built += Boolean.TRUE.equals(done) ? 1 : 0;
             } catch (ObjectOptimisticLockingFailureException e) {
                 log.warn("A draft kept changing, so it was not read again. Draft: {}", id);
                 left++;
@@ -160,7 +157,6 @@ public class DraftService {
                     draft.getState(),
                     checks.findPagesOfDraft(draft.getId(), CheckState.READY_FOR_REVIEW.code()),
                     draft.getBuiltAt(),
-                    draft.getTextRemovedAt(),
                     content.items(),
                     content.parts(),
                     content.suggestedId(),
@@ -168,42 +164,7 @@ public class DraftService {
         }));
     }
 
-    /**
-     * Takes the text from their pages out of the drafts started at or before a time, whether or not they have been
-     * decided. A draft that changes meanwhile is left for the next time.
-     *
-     * @return how many drafts it was taken out of
-     */
-    public int removeTextFromDraftsStartedBy(Instant time) {
-        int removed = 0;
-        for (UUID id : drafts.findIdsWithTextStartedBy(time)) {
-            try {
-                Boolean done = transaction.execute(_ -> drafts.findById(id)
-                        .filter(draft -> draft.getTextRemovedAt() == null)
-                        .map(draft -> {
-                            String content = draft.getContent().equals("{}")
-                                    ? draft.getContent()
-                                    : jsonMapper.writeValueAsString(
-                                            content(draft).withoutText());
-                            draft.textRemoved(content, now());
-                            drafts.saveAndFlush(draft);
-                            return true;
-                        })
-                        .orElse(false));
-                removed += Boolean.TRUE.equals(done) ? 1 : 0;
-            } catch (ObjectOptimisticLockingFailureException e) {
-                log.info(
-                        "A draft changed while its text was being removed, so it is left for next time. Draft: {}", id);
-            }
-        }
-        return removed;
-    }
-
-    // False, with nothing saved, if the text has been removed from it or the copy of any of its pages has been removed.
-    private boolean build(DraftEntity draft, FundingData data) {
-        if (draft.getTextRemovedAt() != null) {
-            return false;
-        }
+    private void build(DraftEntity draft, FundingData data) {
         List<CheckEntity> pages = pagesOf(draft.getId());
         Map<UUID, PageFetchEntity> fetched =
                 fetches
@@ -218,7 +179,8 @@ public class DraftService {
             PageFetchEntity fetch = fetched.get(check.getPageFetchId());
             String copy = fetch == null ? null : fetch.getCopy();
             if (fetch == null || copy == null) {
-                return false;
+                // A draft's copies are never removed, so this would be a fault in the validator.
+                throw new IllegalStateException("A page of a draft has no copy. Check: " + check.getId());
             }
             String address = Objects.requireNonNullElse(fetch.getFinalAddress(), fetch.getRequestedAddress());
             read.add(new DraftBuilder.Page(address, SchemeReader.read(copy, address, fetch.getFetchedAt())));
@@ -226,13 +188,6 @@ public class DraftService {
         DraftContent before = draft.getContent().equals("{}") ? null : content(draft);
         draft.built(jsonMapper.writeValueAsString(DraftBuilder.build(data, read, before)), now());
         drafts.saveAndFlush(draft);
-        return true;
-    }
-
-    private enum Outcome {
-        BUILT,
-        LEFT,
-        DECIDED
     }
 
     private List<CheckEntity> pagesOf(UUID draftId) {

@@ -74,8 +74,7 @@ public class DraftResource {
             operationId = "readDraftsAgain",
             summary = "Build every draft waiting for review again from its pages",
             description = "For a developer, after a data item or a reading rule is added. The copies of the pages are "
-                    + "read again, and nothing is fetched. What a person has corrected is kept. A draft whose copies, or the "
-                    + "text from them, have been removed is left as it is, as what its pages said would be lost. Answers once every draft has "
+                    + "read again, and nothing is fetched. What a person has corrected is kept. Answers once every draft has "
                     + "been built.\n\nRequires role " + Roles.WRITE,
             responses = {
                 @ApiResponse(responseCode = "200", description = "How many drafts were built again."),

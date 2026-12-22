@@ -166,7 +166,7 @@ Checks are done one after another, so no site is read for two at once. After `ti
 
 **How much it will take.** Up to 3 megabytes, 20 seconds for each request, and two minutes for a page altogether. It follows up to five redirects. A site that fails or takes too long is tried once more.
 
-**What it keeps.** The text of the page, with its headings, lists, tables, labels and links, and any data the page marks up for machines. Later steps need those to tell what each part of the text is. Scripts, styles, images and form fields are taken out, and so are email addresses and telephone numbers. People's names are taken out where the page shows that a name is a person's: after a label such as "Key contact" or a title such as "Dr", beside a contact detail, and in the data that says who wrote the page. A name in an ordinary sentence is not taken out, because code cannot tell it from the name of a scheme or a place. So a copy can still have some people's names in it, and must be treated as holding personal data. The copy of one of a draft's pages is removed after 30 days, whether or not the draft has been approved or rejected. Any other copy is removed after 90 days. A fingerprint of the text stays, to tell whether the page has changed.
+**What it keeps.** The text of the page, with its headings, lists, tables, labels and links, and any data the page marks up for machines. Later steps need those to tell what each part of the text is. Scripts, styles, images and form fields are taken out, and so are email addresses and telephone numbers. People's names are taken out where the page shows that a name is a person's: after a label such as "Key contact" or a title such as "Dr", beside a contact detail, and in the data that says who wrote the page. A name in an ordinary sentence is not taken out, because code cannot tell it from the name of a scheme or a place. So a copy can still have some people's names in it, and must be treated as holding personal data. The copy of one of a draft's pages is kept, whether or not the draft has been approved or rejected, so that the draft can always be built again. How long to keep it is still to be agreed. Any other copy is removed after 90 days. A fingerprint of the text stays, to tell whether the page has changed.
 
 A page that cannot be read is a result to record, not an error:
 
@@ -280,9 +280,7 @@ curl --request POST http://localhost:8081/v1/checks \
 - A draft that has been approved or rejected, or that has 10 pages, gets status 409, "Page not added". So does a page that is being checked for another draft at the time.
 - If the draft is approved or rejected while the page is being fetched, the page starts a new draft.
 
-Once the copy of any of a draft's pages has been removed, after 30 days, the draft cannot be built again without losing what that page said. It is left as it is: no page can be added to it, and reading again leaves it out and counts it in `leftAsTheyWere`. A page that was being checked for it starts a new draft.
-
-A draft also holds text from its pages: the site's words for each value (`asRead`), the words of each piece of evidence, and the parts to read. Like a copy, that text can have people's names in it. It is removed 30 days after the draft was started, whether or not the draft has been decided, and `textRemovedAt` says when. The values in the API's format, marks, corrections, addresses and headings are kept. The draft is then left as it is, in the same way.
+A draft holds text from its pages: the site's words for each value, the evidence and the parts to read. Like a copy, it can have people's names in it. Nothing removes drafts, their text or their copies yet: how long to keep them is still to be agreed with the team and data protection colleagues.
 
 ## Settings
 
@@ -296,9 +294,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. Whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
-| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
-| `DRAFT_TEXT_KEPT_FOR` | How long the text from a draft's pages is kept in the draft, from when the draft was started, whether or not it has been decided. `P30D`, 30 days, unless set. The same rule applies |
-| `DRAFT_PAGE_COPIES_KEPT_FOR` | How long the copy of one of a draft's pages is kept, whether or not the draft has been decided. `P30D`, 30 days, unless set. The same rule applies |
+| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
@@ -341,7 +337,7 @@ The validator has a database of its own, which no other service reads or writes.
 | ----- | ------------- |
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
-| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in. `text_removed_at` says when the text from its pages was taken out |
+| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 
