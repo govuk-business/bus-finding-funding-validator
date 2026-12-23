@@ -156,6 +156,17 @@ class FundingDataClientTest {
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(6));
     }
 
+    @Test
+    void whatASchemeCanBeIsGivenUpOnWithinSecondsWhenSomeoneWaits() {
+        var client = client("http://127.0.0.1:" + server.getAddress().getPort(), TOKEN);
+        assertThat(client.readWhileSomeoneWaits().format().properties()).containsKey("name");
+        delay = FundingDataClient.ANSWERING_WHILE_SOMEONE_WAITS.plusSeconds(2);
+
+        long started = System.nanoTime();
+        assertThatThrownBy(client::readWhileSomeoneWaits).isInstanceOf(FundingDataNotAvailableException.class);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(6));
+    }
+
     private static void assertNotAvailable(FundingDataClient client, String message) {
         assertThatThrownBy(client::read)
                 .isInstanceOf(FundingDataNotAvailableException.class)

@@ -104,6 +104,20 @@ Authorization: Bearer {{token}}
     client.test("The draft has every data item, each with a mark", () => {
         client.assert(response.status === 200, "status " + response.status + ". Is the check ready-for-review?");
         client.assert(response.body.items.name.mark !== undefined, "no mark for the name");
+        client.global.set("draftVersion", response.body.version);
+    });
+%}
+
+### Answer some of it: a grant, with no deadline. Read the draft first, for its version. Needs a token that can write
+PUT {{baseUrl}}/v1/drafts/{{draft}}/answers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"version": {{draftVersion}}, "answers": {"type": "grant", "closesOn": null}}
+
+> {%
+    client.test("The answers are kept", () => {
+        client.assert(response.status === 204, "status " + response.status + ". Has the draft changed since it was read? Read it again");
     });
 %}
 

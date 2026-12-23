@@ -8,7 +8,9 @@ package uk.gov.business.fundingvalidator.service;
  */
 public abstract sealed class ApiException extends RuntimeException
         permits AddressNotAcceptedException,
+                AnswersNotAcceptedException,
                 CheckNotFoundException,
+                DraftNotChangedException,
                 DraftNotFoundException,
                 PageNotAddedException,
                 PersonNotGivenException,

@@ -92,10 +92,16 @@ sequenceDiagram
 
 1. Once a page is read, `service/DraftService` asks `fundingdata/FundingDataClient` for the funding data API's specification and list of areas. That is done before any transaction, as it can take seconds. If the API cannot be read, the check is tried again later, and the page fetched again.
 2. In one transaction, the check is added to its draft, or to a new one, and finished.
-3. Every page of the draft is read again from its copy by `SchemeReader`, and `draft/DraftBuilder` puts what was read into the API's format, checked against the API's own rules. What a person has corrected is copied from the draft as it was.
+3. Every page of the draft is read again from its copy by `SchemeReader`, and `draft/DraftBuilder` puts what was read into the API's format, checked against the API's own rules. What a person has answered is copied from the draft as it was.
 4. The result is saved in `drafts` as JSON, in the shape of `draft/DraftContent`.
 5. After a data item or a reading rule is added, a developer builds every draft that is waiting for review again with `POST /v1/drafts/read-again`. Each draft is built in a transaction of its own, from the copies of its pages. Nothing is fetched.
 6. Two things can change a draft at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other. The one that finds the draft changed builds it once more. If it has changed again, a page being added is tried again later as `validator-failed`, and reading again leaves the draft as it was and counts it in `leftAsTheyWere`.
+
+## How a person's answers are kept
+
+1. The Funding admin sends every answer the person has given so far, with the version of the draft they were looking at.
+2. `service/DraftService` reads the funding data API's specification, and refuses an answer for something that is not a data item or is not of its kind.
+3. In one transaction, it checks that the draft is still waiting for review at that version, puts the answers in place of any earlier ones, and builds the draft again. So what is missing, the suggested ID and the problems all take account of the answers.
 
 ## How likely matches are found
 
@@ -130,6 +136,8 @@ sequenceDiagram
 | A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |
 | Likely matches are worked out each time a draft is read, not saved with it or kept for a while | The published list and the other drafts change after a draft is built. A match saved with the draft, or a list kept for a minute, would miss a scheme published since, which is when two people are most likely to publish the same one. It costs one request to the API each time a person opens a draft |
 | Likely matches only suggest | The same scheme is often listed under different names, and different schemes can share a page or a name. A wrong match costs a person a moment, and a wrongly joined scheme could hide one from businesses |
+| A blank that a person left on purpose is recorded, and is not the same as no answer | In a published scheme, no closing date means no deadline and no area means the whole of the UK. If the two looked the same, a scheme could be published as open to all only because nobody had looked |
+| A person's answers are refused if the draft has changed since they read it | A page may have been added, or someone else may have answered. Saving over that would lose it with nobody knowing |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |
 | A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |

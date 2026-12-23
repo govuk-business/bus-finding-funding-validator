@@ -31,7 +31,12 @@ class OpenApiDocsTest extends IntegrationTestBase {
     @Test
     void specificationHasEveryEndpoint() {
         assertThat(specification().get("paths").propertyNames())
-                .containsExactlyInAnyOrder("/v1/checks", "/v1/checks/{id}", "/v1/drafts/{id}", "/v1/drafts/read-again");
+                .containsExactlyInAnyOrder(
+                        "/v1/checks",
+                        "/v1/checks/{id}",
+                        "/v1/drafts/{id}",
+                        "/v1/drafts/{id}/answers",
+                        "/v1/drafts/read-again");
     }
 
     @Test
@@ -53,6 +58,17 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(spec.at("/components/schemas/NewCheck/properties/address/type")
                         .toString())
                 .isEqualTo("\"string\"");
+        // So do the version and the answers. One answer can be null, but not all of them together.
+        assertThat(spec.at("/components/schemas/DraftAnswers/required")
+                        .valueStream()
+                        .map(JsonNode::asString))
+                .containsExactlyInAnyOrder("version", "answers");
+        assertThat(spec.at("/components/schemas/DraftAnswers/properties/version/type")
+                        .toString())
+                .isEqualTo("\"integer\"");
+        assertThat(spec.at("/components/schemas/DraftAnswers/properties/answers/type")
+                        .toString())
+                .isEqualTo("\"object\"");
     }
 
     // The HMPPS services check their specification with the swagger-parser library. It cannot be used here

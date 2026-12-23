@@ -60,10 +60,10 @@ class DraftBuilderTest {
                 .put("type", "boolean");
         var data = new FundingData(SchemeFormat.of(specification), DATA.areas());
 
-        var draft = DraftBuilder.build(data, List.of(page(PAGE, "<h1>Growth Grant</h1>")), null);
+        var draft = DraftBuilder.build(data, List.of(page(PAGE, "<h1>Growth Grant</h1>")), Map.of());
 
         assertThat(draft.items().get("carbonReduction"))
-                .isEqualTo(new Item(Mark.FOR_PERSON_TO_DECIDE, List.of(), List.of(), null));
+                .isEqualTo(new Item(Mark.FOR_PERSON_TO_DECIDE, List.of(), List.of()));
     }
 
     @Test
@@ -219,16 +219,13 @@ class DraftBuilderTest {
 
     @Test
     void correctionIsKeptAndWhatIsNewlyReadIsShownBesideIt() {
-        var first = build(page(PAGE, "<h1>Growth Grant</h1><p>Closing date: 31 March 2027</p>"));
-        var corrected = new java.util.LinkedHashMap<>(first.items());
-        var closesOn = first.items().get("closesOn");
-        corrected.put(
-                "closesOn",
-                new Item(closesOn.mark(), closesOn.values(), closesOn.problems(), NODES.stringNode("2027-04-30")));
-        var before = new DraftContent(corrected, first.parts(), first.suggestedId(), first.missing());
+        var first = DraftBuilder.build(
+                DATA,
+                List.of(page(PAGE, "<h1>Growth Grant</h1><p>Closing date: 31 March 2027</p>")),
+                Map.of("closesOn", NODES.stringNode("2027-04-30")));
 
         var again = DraftBuilder.build(
-                DATA, List.of(page(PAGE, "<h1>Growth Grant</h1><p>Closing date: 30 June 2027</p>")), before);
+                DATA, List.of(page(PAGE, "<h1>Growth Grant</h1><p>Closing date: 30 June 2027</p>")), first.answers());
 
         assertThat(again.items().get("closesOn").correction()).hasToString("\"2027-04-30\"");
         assertThat(again.items().get("closesOn").values().getFirst().value()).hasToString("\"2027-06-30\"");
@@ -246,15 +243,58 @@ class DraftBuilderTest {
     @Test
     void requiredValueThatPersonHasGivenIsNotMissing() {
         var first = build(page(PAGE, "<h1>Growth Grant</h1>"));
-        var corrected = new java.util.LinkedHashMap<>(first.items());
-        var type = first.items().get("type");
-        corrected.put("type", new Item(type.mark(), type.values(), type.problems(), NODES.stringNode("grant")));
-        var before = new DraftContent(corrected, first.parts(), first.suggestedId(), first.missing());
-
-        var again = DraftBuilder.build(DATA, List.of(page(PAGE, "<h1>Growth Grant</h1>")), before);
+        var again = DraftBuilder.build(
+                DATA, List.of(page(PAGE, "<h1>Growth Grant</h1>")), Map.of("type", NODES.stringNode("grant")));
 
         assertThat(first.missing()).contains("type");
         assertThat(again.missing()).doesNotContain("type").contains("summary");
+    }
+
+    @Test
+    void blankLeftOnPurposeIsKeptAndIsNotTheSameAsNoAnswer() {
+        var html = "<h1>Growth Grant</h1><p>Provided by: Example Council</p><p>Closing date: 31 March 2027</p>";
+        var answered = DraftBuilder.build(
+                DATA, List.of(page(PAGE, html)), Map.of("closesOn", NODES.nullNode(), "provider", NODES.nullNode()));
+
+        var again = DraftBuilder.build(DATA, List.of(page(PAGE, html)), answered.answers());
+
+        assertThat(again.items().get("closesOn").answered()).isTrue();
+        assertThat(again.items().get("closesOn").correction()).isNull();
+        assertThat(again.items().get("closesOn").values()).hasSize(1);
+        assertThat(again.items().get("areas").answered()).isFalse();
+        // A scheme must have a provider, whatever the page says, and the person has taken it away.
+        assertThat(again.missing()).contains("provider").doesNotContain("closesOn", "name");
+        assertThat(again.suggestedId()).isEqualTo("growth-grant");
+    }
+
+    // Before answers were recorded, a draft held only what a person had corrected.
+    @Test
+    void draftSavedBeforeAnswersWereRecordedIsStillRead() {
+        var read = JSON.readValue("""
+                {"items": {
+                  "type": {"mark": "clear", "values": [], "problems": [], "correction": "grant"},
+                  "closesOn": {"mark": "clear", "values": [], "problems": [], "correction": null}},
+                 "parts": [], "suggestedId": null, "missing": []}""", DraftContent.class);
+
+        assertThat(read.items().get("type").answered()).isTrue();
+        assertThat(read.items().get("closesOn").answered()).isFalse();
+        assertThat(read.answers()).containsOnlyKeys("type");
+    }
+
+    @Test
+    void detailIsCheckedAgainstTheTypeThatPersonHasGiven() {
+        var read = reading(Map.of(
+                DataItem.TYPE,
+                clear(new Value.Text("grant")),
+                DataItem.INTEREST_RATE,
+                clear(new Value.Text("6% a year"))));
+        var first = build(read);
+
+        var again = DraftBuilder.build(DATA, List.of(read), Map.of("type", NODES.stringNode("loan")));
+
+        assertThat(first.items().get("interestRate").mark()).isEqualTo(Mark.UNCLEAR);
+        assertThat(again.items().get("interestRate").mark()).isEqualTo(Mark.CLEAR);
+        assertThat(again.items().get("interestRate").problems()).isEmpty();
     }
 
     @Test
@@ -325,7 +365,9 @@ class DraftBuilderTest {
 
         var readBack = JSON.readValue(JSON.writeValueAsString(draft), DraftContent.class);
         var again = DraftBuilder.build(
-                DATA, List.of(page(PAGE, "<h1>Growth Grant</h1><p>Provided by: Example Council</p>")), readBack);
+                DATA,
+                List.of(page(PAGE, "<h1>Growth Grant</h1><p>Provided by: Example Council</p>")),
+                readBack.answers());
 
         assertThat(readBack.items().get("name").correction()).isNull();
         assertThat(readBack.items().get("summary").values()).isEmpty();
@@ -375,7 +417,7 @@ class DraftBuilderTest {
     }
 
     private static DraftContent build(DraftBuilder.Page... pages) {
-        return DraftBuilder.build(DATA, List.of(pages), null);
+        return DraftBuilder.build(DATA, List.of(pages), Map.of());
     }
 
     private static DraftBuilder.Page page(String address, String html) {

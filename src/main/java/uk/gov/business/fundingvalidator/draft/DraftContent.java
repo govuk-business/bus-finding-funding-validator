@@ -2,10 +2,12 @@ package uk.gov.business.fundingvalidator.draft;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.NullNode;
 import uk.gov.business.fundingvalidator.constants.Mark;
 
 /**
@@ -28,18 +30,35 @@ public record DraftContent(
      * @param values what the pages say. One value if the mark is clear, and one or more if it is unclear. For a data
      *     item that is for a person to decide, what a site says about it in its own words, if anything
      * @param problems why a value could not be published as it is, in words to show a person
-     * @param correction what a person has given in its place. It is never replaced when the draft is built again
+     * @param correction what a person has given in its place. It is never replaced when the draft is built again. For
+     *     an amount, an end that is null was left with no limit on purpose, and one that is not there has no answer yet
+     * @param answered whether a person has answered it. Answered with no correction, it was left blank on purpose, such
+     *     as a scheme with no deadline
      */
     public record Item(
             Mark mark,
             List<FoundValue> values,
             List<String> problems,
 
-            @Schema(types = {"object", "string", "number", "boolean", "array", "null"}) @Nullable JsonNode correction) {
+            @Schema(types = {"object", "string", "number", "boolean", "array", "null"}) @Nullable JsonNode correction,
+
+            boolean answered) {
 
         // Read back from the database, a null is a node that holds null. No correction is always null itself.
         public Item {
             correction = nullIfNullNode(correction);
+            // A correction is an answer, including one from before answers were recorded.
+            answered = answered || correction != null;
+        }
+
+        /** What was read, with no answer from a person. */
+        public Item(Mark mark, List<FoundValue> values, List<String> problems) {
+            this(mark, values, problems, null, false);
+        }
+
+        /** The same data item with a person's answer. A node that holds null leaves it blank on purpose. */
+        Item answeredWith(JsonNode answer) {
+            return new Item(mark, values, problems, answer, true);
         }
     }
 
@@ -58,6 +77,20 @@ public record DraftContent(
         public FoundValue {
             value = nullIfNullNode(value);
         }
+    }
+
+    /**
+     * What a person has answered so far, under each data item's name in the API. A node that holds null is a blank left
+     * on purpose.
+     */
+    public Map<String, JsonNode> answers() {
+        var answers = new LinkedHashMap<String, JsonNode>();
+        items.forEach((name, item) -> {
+            if (item.answered()) {
+                answers.put(name, item.correction() == null ? NullNode.getInstance() : item.correction());
+            }
+        });
+        return answers;
     }
 
     private static @Nullable JsonNode nullIfNullNode(@Nullable JsonNode node) {
