@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.CheckState;
+import uk.gov.business.fundingvalidator.constants.DraftState;
 
 @Schema(description = "A page that a member of staff has asked to be checked, and how that is getting on")
 @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -46,4 +47,9 @@ public record Check(
         @Schema(
                 description = "The draft the page is for. Once the page has been read, the draft it is part of. Left "
                         + "out if it is to start a new draft and has not been read yet.")
-        @Nullable UUID draftId) {}
+        @Nullable UUID draftId,
+
+        @Schema(
+                description = "Where that draft has got to, so that a list of checks shows what a person still has to "
+                        + "decide. Given whenever `draftId` is.")
+        @Nullable DraftState draftState) {}

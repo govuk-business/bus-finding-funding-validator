@@ -4,9 +4,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
@@ -19,6 +23,7 @@ import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 import uk.gov.business.fundingvalidator.jpa.DraftEntity;
 import uk.gov.business.fundingvalidator.jpa.repository.CheckRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.DraftRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.StateOfDraft;
 import uk.gov.business.fundingvalidator.page.AddressNotAllowedException;
 import uk.gov.business.fundingvalidator.page.PageAddress;
 
@@ -56,6 +61,8 @@ public class CheckService {
     @Transactional
     public Requested request(String address, RequestedBy requestedBy, @Nullable UUID draftId) {
         String page = page(address);
+        // Pages are only added to a draft that is waiting for review, which is checked below.
+        @Nullable DraftState draftState = draftId == null ? null : DraftState.WAITING_FOR_REVIEW;
         // One at a time, so that two requests at once cannot both be new, or both be the last that is allowed.
         repository.holdOtherChanges();
         if (draftId != null) {
@@ -64,7 +71,7 @@ public class CheckService {
                     pages.stream().filter(one -> one.getAddress().equals(page)).findFirst();
             // It is not fetched again.
             if (same.isPresent()) {
-                return new Requested(toDto(same.get()), false);
+                return new Requested(toDto(same.get(), draftState), false);
             }
             if (pages.size() >= DraftService.MOST_PAGES) {
                 throw new PageNotAddedException(
@@ -77,24 +84,22 @@ public class CheckService {
                 throw new PageNotAddedException(
                         "The page is already being checked for another draft. Ask again once that check has ended");
             }
-            return new Requested(toDto(current.get()), false);
+            return new Requested(toDto(current.get(), draftState), false);
         }
         // The database holds a time less exactly than Java does. This way, every answer gives the same one.
         var now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         refuseTooMany(requestedBy.person(), now);
         CheckEntity check = repository.save(new CheckEntity(
                 page, requestedBy.person(), requestedBy.service(), requestedBy.tokenId(), now, draftId));
-        return new Requested(toDto(check), true);
+        return new Requested(toDto(check, draftState), true);
     }
 
     public Check get(UUID id) {
-        return repository.findById(id).map(CheckService::toDto).orElseThrow(() -> new CheckNotFoundException(id));
+        return repository.findById(id).map(this::toDto).orElseThrow(() -> new CheckNotFoundException(id));
     }
 
     public CheckList list() {
-        return new CheckList(repository.findByOrderByRequestedAtDescIdDesc(Limit.of(LONGEST_LIST)).stream()
-                .map(CheckService::toDto)
-                .toList());
+        return new CheckList(toDtos(repository.findByOrderByRequestedAtDescIdDesc(Limit.of(LONGEST_LIST))));
     }
 
     // The draft's pages, whether read or still to do, once it is known that more can be added.
@@ -129,7 +134,29 @@ public class CheckService {
         }
     }
 
-    private static Check toDto(CheckEntity check) {
+    private Check toDto(CheckEntity check) {
+        return toDtos(List.of(check)).getFirst();
+    }
+
+    // The drafts' states are read together, not one for each check.
+    private List<Check> toDtos(List<CheckEntity> checks) {
+        Set<UUID> draftIds = checks.stream()
+                .flatMap(check -> Stream.ofNullable(check.getDraftId()))
+                .collect(Collectors.toSet());
+        Map<UUID, DraftState> states = draftIds.isEmpty()
+                ? Map.of()
+                : drafts.findStates(draftIds).stream()
+                        .collect(Collectors.toMap(StateOfDraft::draftId, draft -> DraftState.of(draft.state())));
+        return checks.stream()
+                .map(check -> {
+                    UUID draftId = check.getDraftId();
+                    // The database does not let a check name a draft that does not exist.
+                    return toDto(check, draftId == null ? null : Objects.requireNonNull(states.get(draftId)));
+                })
+                .toList();
+    }
+
+    private static Check toDto(CheckEntity check, @Nullable DraftState draftState) {
         return new Check(
                 check.getId(),
                 check.getAddress(),
@@ -138,6 +165,7 @@ public class CheckService {
                 check.getRequestedBy(),
                 check.getRequestedAt(),
                 check.getFinishedAt(),
-                check.getDraftId());
+                check.getDraftId(),
+                draftState);
     }
 }

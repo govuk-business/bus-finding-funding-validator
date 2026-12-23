@@ -141,7 +141,7 @@ curl --request POST http://localhost:8081/v1/checks \
 | ----- | ------------- |
 | `waiting` | It has not been started, or it will be tried again |
 | `being-checked` | The page is being fetched |
-| `ready-for-review` | The page has been read, and the draft built. `draftId` says which draft |
+| `ready-for-review` | The page has been read, and the draft built. `draftId` says which draft, and `draftState` [where it has got to](#drafts), such as `rejected`. The check stays `ready-for-review` once a person has decided |
 | `could-not-be-checked` | It has ended without the page being read. `reason` says why |
 
 The reason is one of the [outcomes of fetching a page](#fetching-a-page), or one of these:

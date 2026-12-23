@@ -57,6 +57,10 @@ class OpenApiDocsTest extends IntegrationTestBase {
                 .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"");
         assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))
                 .containsExactlyInAnyOrder("id", "address", "state", "requestedBy", "requestedAt");
+        assertThat(spec.at("/components/schemas/Check/properties/draftState/enum")
+                        .valueStream()
+                        .map(JsonNode::asString))
+                .containsExactly("waiting-for-review", "being-published", "approved", "rejected");
         // The address has to be sent, and cannot be null.
         assertThat(spec.at("/components/schemas/NewCheck/required").toString()).isEqualTo("[\"address\"]");
         assertThat(spec.at("/components/schemas/NewCheck/properties/address/type")
