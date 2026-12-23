@@ -2,7 +2,7 @@
 
 A service that reads a web page about a funding scheme, picks out the scheme's details and prepares a draft for a person to review in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin). It suggests, and a person decides: it never changes the published list of schemes. It is owned by the GOV.UK Business team (code owners: `@govuk-business/govuk-business-finding-funding-dev`).
 
-This is a prototype. It takes [requests to check a page](#checks). In the background it [fetches the page and keeps a copy](#fetching-a-page), [reads the scheme's details from the copy](#reading-a-schemes-details) by code, and [builds a draft](#drafts) in the funding data API's format, with each value beside the text it came from. More pages can be added to the same draft. It does not use AI yet, it is not deployed, and the Funding admin does not call it yet, so for now it is used through its own API. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is a prototype. It takes [requests to check a page](#checks). In the background it [fetches the page and keeps a copy](#fetching-a-page), [reads the scheme's details from the copy](#reading-a-schemes-details) by code, and [builds a draft](#drafts) in the funding data API's format, with each value beside the text it came from. More pages can be added to the same draft. It does not use AI yet. Staff use it through the Funding admin. The work is Jira epic [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 It is written in Java 25 and [Spring Boot](https://spring.io/projects/spring-boot), with the structure and conventions of the [funding data API](https://github.com/govuk-business/bus-finding-funding-api).
 
@@ -45,7 +45,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `src/main/java/.../config` | Settings: token checking, response headers, the request log, the specification and the database address |
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/test` | The tests |
-| `scripts/` | Make a key pair, show its fingerprint, issue a token, get a token for yourself |
+| `scripts/` | Make a key pair, show its fingerprint, issue a token, get a token for yourself, deploy to Heroku, give the Funding admin its token there |
 | `http/` | Saved requests for IntelliJ's HTTP Client, which check their own answers |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
 
@@ -112,6 +112,18 @@ scripts/issue-token.sh --client funding-admin --role FUNDING_VALIDATOR__RW --day
 ```
 
 Treat a token as a password. It cannot be withdrawn before it expires, other than by removing the public key that checks it.
+
+### Issue the Funding admin's token on Heroku
+
+On Heroku the Funding admin's token is issued by a workflow, so that nobody sees the token or the private key it is signed with. The Funding admin is the only client.
+
+1. In GitHub, go to **Actions > Issue the Funding admin's token > Run workflow**, and leave the branch as `main`.
+2. Choose how many days the token lasts.
+3. Another member of the team approves the run.
+
+The workflow signs a token with the write role and checks that the validator accepts it. It then sets the token and the validator's address on the Funding admin in one go, and Heroku restarts the Funding admin. If the validator refuses the token, nothing is changed. The summary of the run gives the date the token expires. Issue the next one before then.
+
+[Setting it up](#setting-it-up) has the steps to do once. No developer's key is ever added to the validator on Heroku, so its API can be called there only by the Funding admin.
 
 ## Checks
 
@@ -359,7 +371,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-validator` unless set |
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
-| `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. Whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
+| `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
 | `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
@@ -367,6 +379,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `DATABASE_POOL_SIZE` | The most connections to the database at once. 5 unless set |
 | `PORT` | The port to listen on. 8080 unless set, or 8081 with the `dev` profile |
 | `HTTPS_ONLY` | `true` refuses plain HTTP requests with status 403. Set it wherever the service is hosted |
+| `JAVA_TOOL_OPTIONS` | Options for Java. On Heroku it must set the memory limit. See [Setting it up](#setting-it-up) |
 | `LOG_FORMAT` | The format logs are written in: `ecs` unless set. See [Logs](#logs) |
 | `BUILD_NUMBER`, `GIT_REF`, `GIT_BRANCH` | What the service was built from, shown at `/info`. The container image sets them |
 
@@ -422,9 +435,73 @@ The validator writes its logs to standard output as JSON, one object to a line, 
 
 It never logs a token, what was sent, or the caller's IP address. Health checks that pass are not logged.
 
-## Deployment
+## Deploy to Heroku
 
-It is not deployed anywhere yet. Hosting is one of the decisions in [FF-248](https://gov-uk.atlassian.net/browse/FF-248).
+The validator runs on the Heroku app `bus-find-funding-validator`, as container images, with its own Heroku Postgres database. It is there for trying out what it does. Like the funding data API, it moves to the GOV.UK Business platform on AWS before it is used in production.
+
+### How a deploy works
+
+Every change merged to `main` is deployed once the `test` and `docker` checks pass. The `deploy` job in `.github/workflows/test.yml` runs `scripts/deploy-heroku.sh`, which:
+
+1. builds the `web` and `release` images from the `Dockerfile`, for `x86_64`, the only kind Heroku runs
+2. pushes them to Heroku's container registry
+3. releases them. Heroku runs the `release` image first, which brings the database up to date. If that fails, the version that was live stays live
+4. checks the new version starts, is still running after Heroku's 60 second limit to start, answers `/health` with `"status":"UP"`, and shows the commit that was deployed at `/info`
+
+If a check in step 4 fails, the script puts back the version that was live before, with that version's settings. A database migration is not undone. If a setting was changed while the deploy was running, the script does not go back, because that would undo the change: it fails and says so, and someone checks the app by hand.
+
+A check of a page that is under way when a deploy stops the validator is started again by itself. To deploy again without a code change, run the **Test and deploy** workflow by hand on `main`.
+
+### Setting it up
+
+This only needs doing once, by someone with access to the Heroku apps and admin access to this repository. Do steps 1 to 5 before the first deploy.
+
+1. Set the app to run container images, and add its database. Heroku sets `DATABASE_URL`.
+
+   ```sh
+   heroku stack:set container -a bus-find-funding-validator
+   heroku addons:create heroku-postgresql:essential-0 --wait -a bus-find-funding-validator
+   ```
+
+2. In this repository, go to **Settings > Environments** and create two environments, each limited to the `main` branch:
+   - `heroku`, for deploys
+   - `write-tokens`, for the Funding admin's token. Add the team as required reviewers and turn on **Prevent self-review**, so that each token needs a second person. Add two environment variables: `FUNDING_VALIDATOR_URL`, the validator's address with no path, which `heroku apps:info -a bus-find-funding-validator` shows as the web URL, and `FUNDING_ADMIN_APP`, the name of the Funding admin's Heroku app
+3. Give each environment a Heroku key of its own. The key goes straight to GitHub, so nobody sees it:
+
+   ```sh
+   heroku authorizations:create --description "bus-finding-funding-validator deploy" --short | gh secret set HEROKU_API_KEY --env heroku --repo govuk-business/bus-finding-funding-validator
+   heroku authorizations:create --description "bus-finding-funding-validator write-tokens" --short | gh secret set HEROKU_API_KEY --env write-tokens --repo govuk-business/bus-finding-funding-validator
+   ```
+
+   Each can do anything that your own Heroku account can. They are listed, and can be revoked, under **Account settings > Applications** in Heroku.
+4. Make the key pair, store the private key as a secret, give the validator the public key, then delete your copy:
+
+   ```sh
+   scripts/create-key.sh ~/funding-validator-key
+   gh secret set TOKEN_PRIVATE_KEY --env write-tokens --repo govuk-business/bus-finding-funding-validator < ~/funding-validator-key/token-private.pem
+   heroku config:set TOKEN_PUBLIC_KEY="$(cat ~/funding-validator-key/token-public.pem)" TOKEN_WRITE_KEYS="$(scripts/key-fingerprint.sh ~/funding-validator-key/token-public.pem)" -a bus-find-funding-validator
+   rm -r ~/funding-validator-key
+   ```
+
+   GitHub does not show a secret to anyone once it is stored, so after this the private key exists only there. Put the key's fingerprint in the [runbook](docs/runbook.md#the-key-the-validator-accepts), by pull request.
+5. Set the other settings. `SITE_CONTACT` is the agreed address for the owners of sites to reach us. The Java options are the limits Heroku's own Java support uses for a 512 MB dyno, because Java cannot see a dyno's memory limit for itself.
+
+   ```sh
+   heroku config:set HTTPS_ONLY=true JAVA_TOOL_OPTIONS="-Xmx300m -Xss512k -XX:CICompilerCount=2" SITE_CONTACT="<the agreed address>" -a bus-find-funding-validator
+   ```
+
+6. Run the **Test and deploy** workflow on `main`, or merge a change. Then make sure that one Basic dyno runs. An Eco dyno sleeps, and checks stop while it does. Never run more than one: see [Decisions](docs/architecture.md#decisions).
+
+   ```sh
+   heroku ps:scale web=1:basic -a bus-find-funding-validator
+   ```
+
+   Heroku should start one dyno by itself at the first deploy. If the deploy says that the new release did not start, run that command, then run the workflow again.
+
+7. In the [funding data API's repository](https://github.com/govuk-business/bus-finding-funding-api), run the **Issue a token** workflow for `funding-validator`. It sets `FUNDING_DATA_API_ADDRESS` and `FUNDING_DATA_API_TOKEN`.
+8. [Issue the Funding admin's token](#issue-the-funding-admins-token-on-heroku). The Funding admin offers checks of funding pages once it has it.
+
+The first deploy cannot be rolled back, because there is no earlier version on the app to go back to.
 
 ## Acknowledgements
 

@@ -2,7 +2,20 @@
 
 How to look after the funding validator when it is running.
 
-> **The validator is not deployed yet**, so this has only what is true of it anywhere. Deploying, going back to an earlier version, keys, backups and contacts are to be written with the first deployment.
+> **This is still being written.** The validator has only just been set up to deploy to Heroku. Sections marked "to be written" are filled in once there is experience of running it. Remove this note when none are left.
+
+## The service at a glance
+
+| | |
+| --- | --- |
+| What it does | Reads web pages about funding schemes, and prepares drafts for a person to review |
+| Who uses it | The Funding admin, the staff website, and nothing else |
+| What it needs | The funding data API, to build drafts |
+| What happens if it is down | Staff cannot ask for checks or review drafts. Published schemes, Find funding and the rest of the Funding admin are not affected |
+| Who owns it | The GOV.UK Business Find funding team (`@govuk-business/govuk-business-finding-funding-dev`) |
+| Where it runs | The Heroku app `bus-find-funding-validator`, on one Basic dyno. Its address is on the `heroku` environment in GitHub (**Code > Deployments**) |
+| Where its database is | Heroku Postgres, attached to the same app |
+| Hours of support | To be written. It is a prototype, with no out of hours support |
 
 ## Is it healthy?
 
@@ -18,6 +31,8 @@ These need no token.
 ## Logs
 
 It writes one line for each request, and lines for each step of a check. The [README](../README.md#logs) lists the fields of the line for a request. A line about a check gives the identifier of the check in the `checks` table. Addresses of pages are never logged.
+
+On Heroku, read them with `heroku logs --tail -a bus-find-funding-validator`. Heroku keeps only the most recent 1,500 lines.
 
 These lines need no action:
 
@@ -52,6 +67,53 @@ These lines need action:
 | `The published list could not be read, so a draft is shown without it` | The funding data API could not be read, or is not set up, when a person opened a draft. They cannot see which published schemes may be the same | As for `funding-data-not-set-up` or `funding-data-not-available` in [Checks are not ending](#checks-are-not-ending). Ask the person to open the draft again once it is fixed |
 | `A draft kept changing, so it was not read again` | While drafts were read again, something else changed one of them twice, such as a page being added | Ask for the drafts to be read again |
 | `Old copies of pages could not be removed` | A removal failed. It is tried again every six hours | If it goes on, copies are being kept for longer than was agreed. Read the error |
+
+## Common tasks
+
+### Deploy a new version
+
+Merge the change to `main`. The **Test and deploy** workflow deploys it once the checks pass, and puts the previous version back by itself if the new one does not start or answer. To deploy `main` again without a change, run the workflow by hand from the Actions tab. The [README](../README.md#deploy-to-heroku) describes each step.
+
+### Go back to the previous version
+
+Run `heroku releases -a bus-find-funding-validator` to find the version to go back to, then `heroku rollback v<number> -a bus-find-funding-validator`. This puts back that version's images and its settings. So if the key or the token for the funding data API has been replaced since then, set it again as below. A database migration is not undone, which is why a migration must still work with the code that was live before it. See [Guidelines](../guidelines.md#changing-the-database).
+
+Then revert the change on `main`, or the next deploy brings it back.
+
+### Replace a token
+
+| Token | How |
+| ----- | --- |
+| The Funding admin's, for the validator | Run **Issue the Funding admin's token** in this repository. The [README](../README.md#issue-the-funding-admins-token-on-heroku) has the steps |
+| The validator's, for the funding data API | Run **Issue a token** in the funding data API's repository, for `funding-validator` |
+
+The summary of each run gives the date the token expires. To be written: where the team records these dates, and who is reminded.
+
+### The key the validator accepts
+
+The validator on Heroku accepts tokens signed with one key, which can carry the write role. Its private key is the `TOKEN_PRIVATE_KEY` secret of the `write-tokens` environment in GitHub.
+
+| Fingerprint | Added |
+| ----------- | ----- |
+| To be added when the key is made | |
+
+To see the fingerprint it has now: `heroku config:get TOKEN_WRITE_KEYS -a bus-find-funding-validator`.
+
+### Replace the key
+
+Do this at once if the private key, or a token signed with it, may have been seen by someone who should not have it. If it is planned, have a second person ready to approve the new token, so that the break is short.
+
+1. Follow step 4 of [Setting it up](../README.md#setting-it-up). Heroku restarts the validator, and every token signed with the old key stops working.
+2. Issue the Funding admin a new token. Until it has one, staff cannot ask for checks or review drafts.
+3. Change the fingerprint above.
+
+To stop the Funding admin using the validator at once, without waiting for a new key: `heroku config:unset TOKEN_WRITE_KEYS -a bus-find-funding-validator`.
+
+### Backups
+
+The database on Heroku is not backed up. If it is lost, so are the checks, the drafts and what people decided about them. Published schemes are not affected, because the funding data API holds those. Backups are set up when the validator moves to AWS.
+
+Do not make a backup by hand without asking whether you may. The database holds copies of pages, which can have people's names in them, and Heroku stores backups in the United States, wherever the database is.
 
 ## A draft stays being published
 
@@ -89,3 +151,13 @@ It stops as it starts, with a message that names the setting, if:
 - `FUNDING_DATA_API_TOKEN` has spaces or line breaks in it. The message never repeats the token
 - `PAGE_COPIES_KEPT_FOR` is less than a day, or is not a length of time
 - `DATABASE_URL` cannot be read. The message never repeats the password
+
+Heroku also stops it if it has not started listening within 60 seconds. If a migration fails, the release step fails and Heroku keeps the version that was live. The deploy job's log has the release step's log, and `heroku releases:output -a bus-find-funding-validator` shows it too.
+
+## It is slow or runs out of memory
+
+Look for `R14` (over its memory limit) or `R15` (stopped for going far over it) in Heroku's log. To be written, once there are measurements from Heroku.
+
+## Contacts
+
+To be written: who to tell, and where, when the validator is down.
