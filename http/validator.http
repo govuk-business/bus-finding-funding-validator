@@ -121,6 +121,34 @@ Content-Type: application/json
     });
 %}
 
+### Approve it, to be published with this ID. Publishes nothing. Read the draft again first, for its version. Needs a token that can write
+POST {{baseUrl}}/v1/drafts/{{draft}}/approve
+Authorization: Bearer {{token}}
+X-Requested-By: team-1
+Content-Type: application/json
+
+{"version": {{draftVersion}}, "schemeId": "example-growth-grant"}
+
+> {%
+    client.test("The approval is recorded", () => {
+        client.assert(response.status === 200, "status " + response.status + ". Has the draft changed since it was read? Read it again");
+        client.global.set("draftVersion", response.body.version);
+    });
+%}
+
+### Say that it was not published, so that it can be changed again. In place of not-published, published makes it approved for good. Needs a token that can write
+POST {{baseUrl}}/v1/drafts/{{draft}}/not-published
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{"version": {{draftVersion}}}
+
+> {%
+    client.test("The draft is waiting for review again", () => {
+        client.assert(response.status === 204, "status " + response.status + ". Was it approved first?");
+    });
+%}
+
 ### Add another page to that draft, such as its page on who can apply. Needs a token that can write
 POST {{baseUrl}}/v1/checks
 Authorization: Bearer {{token}}
@@ -132,6 +160,20 @@ Content-Type: application/json
 > {%
     client.test("The page is added to the draft, or is already one of its pages", () => {
         client.assert([200, 202].includes(response.status), "status " + response.status + ". Is the draft still waiting for review, with fewer than 10 pages?");
+    });
+%}
+
+### Reject it, which is final. Read the draft again first, for its version. Needs a token that can write
+POST {{baseUrl}}/v1/drafts/{{draft}}/reject
+Authorization: Bearer {{token}}
+X-Requested-By: team-1
+Content-Type: application/json
+
+{"version": {{draftVersion}}, "reason": "The page is about a loan guarantee for lenders, not funding for businesses"}
+
+> {%
+    client.test("The rejection is recorded", () => {
+        client.assert(response.status === 204, "status " + response.status + ". Has the draft changed since it was read? Read it again");
     });
 %}
 

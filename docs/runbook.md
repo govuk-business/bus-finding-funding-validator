@@ -30,6 +30,10 @@ These lines need no action:
 | `Could not check a page` | The check has ended without the page being read, for the reason given as `problem`. The [README](../README.md#checks) lists the reasons |
 | `Stopped part way through a check` | The validator was stopped while it was fetching a page. The check is started again once it is running |
 | `A check was taken over part way through` | A check took more than four minutes, so it was started again. The later run records what came of it. If this happens often, the database or the funding data API is slow |
+| `A draft was approved, and is being published` | A person approved a draft. The Funding admin is sending the scheme to the funding data API |
+| `A draft was published` | The funding data API has the scheme |
+| `A draft was not published, and is waiting for review again` | The funding data API refused the scheme. The Funding admin showed the person why |
+| `A draft was rejected` | A person rejected a draft. The reason is in the record, not the log |
 | `Removed copies of pages kept for P90D` | The removal of old copies, every six hours. It says how many were removed |
 | `Read the pages of the drafts waiting for review again` | A developer asked for every draft to be built again. It says how many were built and how many were left as they were |
 
@@ -48,6 +52,16 @@ These lines need action:
 | `The published list could not be read, so a draft is shown without it` | The funding data API could not be read, or is not set up, when a person opened a draft. They cannot see which published schemes may be the same | As for `funding-data-not-set-up` or `funding-data-not-available` in [Checks are not ending](#checks-are-not-ending). Ask the person to open the draft again once it is fixed |
 | `A draft kept changing, so it was not read again` | While drafts were read again, something else changed one of them twice, such as a page being added | Ask for the drafts to be read again |
 | `Old copies of pages could not be removed` | A removal failed. It is tried again every six hours | If it goes on, copies are being kept for longer than was agreed. Read the error |
+
+## A draft stays being published
+
+The Funding admin did not learn whether the funding data API has the scheme, or could not tell the validator. No scheme is lost and none can be published twice. Anyone who can make changes opens the draft in the Funding admin and presses "Finish publishing". If that fails too, look at the funding data API's health check and log.
+
+To list the drafts being published:
+
+```sql
+select id, scheme_id, decided_by, decided_at from drafts where state = 'being-published' order by decided_at;
+```
 
 ## Checks are not ending
 

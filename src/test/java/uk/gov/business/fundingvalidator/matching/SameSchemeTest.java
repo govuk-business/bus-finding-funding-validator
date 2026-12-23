@@ -48,10 +48,26 @@ class SameSchemeTest {
         void homePagesAndOtherAddressesAreNotUsed() {
             assertThat(SameScheme.addressKey("https://www.example.org/")).isEmpty();
             assertThat(SameScheme.addressKey("https://www.example.org")).isEmpty();
+            assertThat(SameScheme.addressKey("https://www.example.org/?back=/grants"))
+                    .isEmpty();
             assertThat(SameScheme.addressKey("mailto:help@example.org")).isEmpty();
             assertThat(SameScheme.addressKey("ftp://example.org/grant")).isEmpty();
             assertThat(SameScheme.addressKey("not an address")).isEmpty();
             assertThat(SameScheme.addressKey("")).isEmpty();
+        }
+
+        // A home page is not a sign that two schemes are the same, but it can still be compared as a page.
+        @Test
+        void homePagesHaveAFormOfTheirOwnAsPages() {
+            assertThat(SameScheme.pageKey("https://www.example.org/"))
+                    .contains("example.org")
+                    .isEqualTo(SameScheme.pageKey("http://example.org"));
+            assertThat(SameScheme.pageKey("https://example.org/?id=1"))
+                    .isEqualTo(SameScheme.pageKey("https://www.example.org?id=1"))
+                    .isNotEqualTo(SameScheme.pageKey("https://example.org/"));
+            assertThat(SameScheme.pageKey("https://example.org/grant/"))
+                    .isEqualTo(SameScheme.addressKey("https://example.org/grant"));
+            assertThat(SameScheme.pageKey("not an address")).isEmpty();
         }
     }
 

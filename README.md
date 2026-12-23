@@ -34,7 +34,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, building drafts, and removing old copies |
+| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, building drafts, recording decisions, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
 | `src/main/java/.../reading` | Picks out a scheme's details from the copy of a page, by code |
 | `src/main/java/.../draft` | Puts what was read from a draft's pages into the funding data API's format, and weighs it up |
@@ -237,6 +237,9 @@ A draft is one scheme, built from up to 10 pages that were read, in the format t
 | ------- | ---- | ------------ |
 | `GET /v1/drafts/{id}` | `FUNDING_VALIDATOR__RO` | One draft: its pages, each data item with its mark, values and evidence, and the [schemes that may be the same](#likely-matches) |
 | `PUT /v1/drafts/{id}/answers` | `FUNDING_VALIDATOR__RW` | Keeps [what a person has answered](#a-persons-answers) about the draft so far |
+| `POST /v1/drafts/{id}/approve` | `FUNDING_VALIDATOR__RW` | Records that a person has [approved](#decisions) the draft, before it is published |
+| `POST /v1/drafts/{id}/published`, `POST /v1/drafts/{id}/not-published` | `FUNDING_VALIDATOR__RW` | Records whether the funding data API took the scheme |
+| `POST /v1/drafts/{id}/reject` | `FUNDING_VALIDATOR__RW` | Records that a person has rejected the draft, and why |
 | `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
 
 Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and list of areas, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
@@ -244,7 +247,9 @@ Each time a page is added, the draft is built again from all of its pages. The v
 | Draft state | What it means |
 | ----------- | ------------- |
 | `waiting-for-review` | A person has not decided yet. Pages can be added |
-| `approved`, `rejected` | A person has decided. Recording this is [FF-257](https://gov-uk.atlassian.net/browse/FF-257) |
+| `being-published` | A person has approved it, and the funding data API is not yet known to have the scheme. Nothing about the draft can change |
+| `approved` | It is published |
+| `rejected` | A person has rejected it, and said why |
 
 For each data item the draft has:
 
@@ -270,6 +275,8 @@ The draft also has:
 - **`missing`**: the data items the API requires that have no value yet, from a page or a person. One that a person has left blank is missing, whatever the pages say.
 - **`version`**: goes up with every change to the draft.
 - **`likelyMatches`**: schemes that may be the same, described below.
+- **`rejectedBefore`**: earlier drafts read from one of the same pages that were rejected, with who, when and why. The latest is first, and there are at most 10.
+- **`decision`**: who decided, when, and the scheme's ID or the reason. `null` while the draft is waiting for review.
 
 ### A person's answers
 
@@ -283,12 +290,36 @@ curl --request PUT http://localhost:8081/v1/drafts/ID-OF-THE-DRAFT/answers \
 
 - In an amount, a `min` or `max` of `null` is no limit at that end. One that is left out has no answer yet.
 - Send every answer each time: they take the place of any earlier ones. They are kept whenever the draft is built again, such as when a page is added.
-- `version` is the one that came with the draft. If the draft has changed since, or has been approved or rejected, the answer is status 409, "Draft not changed", and nothing is saved.
+- `version` is the one that came with the draft. If the draft has changed since, or is no longer waiting for review, the answer is status 409, "Draft not changed", and nothing is saved.
 - An answer must be for a data item the API has, and of the kind it takes, such as a list or a whole number. An empty text or list is not taken, as a blank is always `null`. Otherwise the answer is status 400, "Answers not accepted". The API checks the rest of its rules when the scheme is published.
+
+### Decisions
+
+The validator records decisions. It does not publish: the Funding admin sends the scheme to the funding data API, which checks it against its rules. One draft must never become two schemes, even if a button is pressed twice or an answer never comes. So an approval has two steps:
+
+1. **`approve`**, before anything is published. It gives the draft's `version` and the `schemeId` to publish it with. The draft is then `being-published`, and nothing about it can change. The answer has the draft's new `version`.
+2. **What came of it**, once the scheme has been sent to the API. It gives that new `version`, so that a message about an earlier approval that arrives late cannot undo a later one:
+   - **`published`**: the API has the scheme. The draft is `approved`. Sending this again changes nothing.
+   - **`not-published`**: the API refused it. The approval is forgotten, and the draft is `waiting-for-review` again.
+
+If it is not known whether the API has the scheme, send neither. Send the scheme to the API again. It has the same ID, and the API takes an ID only once.
+
+```sh
+curl --request POST http://localhost:8081/v1/drafts/ID-OF-THE-DRAFT/approve \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --header "X-Requested-By: team-1" \
+  --json '{"version": 4, "schemeId": "example-council-growth-grant"}'
+```
+
+- `reject` takes the `version` and a `reason` of at most 500 characters. A later draft from any of the same pages has it in `rejectedBefore`. A reason can be read by anyone who can read drafts, so it should not have personal information in it.
+- Who decided goes in `X-Requested-By`, as for a [check](#checks). The service and its token are recorded too.
+- With no reason or no `schemeId`, or with one that another draft was approved with, the answer is status 400, "Decision not accepted".
+- If the draft has changed since `version`, has been approved again since, or is not in the state the request needs, the answer is status 409, "Draft not changed".
+- Whether every question has an answer is for the Funding admin to check, before it sends `approve`.
 
 ### Likely matches
 
-Each time a draft waiting for review is read, the validator looks for schemes that may be the same as it, so that a person does not publish a scheme twice. It looks at the funding data API's published list, which it reads at that moment, and at the other drafts waiting for review. Nothing is joined or dropped: the person decides.
+Each time a draft waiting for review is read, the validator looks for schemes that may be the same as it, so that a person does not publish a scheme twice. It looks at the funding data API's published list, which it reads at that moment, and at the other drafts that are waiting for review or being published. Nothing is joined or dropped: the person decides.
 
 `likelyMatches` has two lists, `published` and `waitingForReview`. Each has the most alike first, and at most 10. Each match has a `reason`:
 
@@ -300,7 +331,7 @@ Each time a draft waiting for review is read, the validator looks for schemes th
 
 Names are nearly the same when they share most of their words, and most of the words that say which scheme it is. Words that many names share, such as "business", "fund" or "north", are left out of the second count. So "Growth Guarantee Scheme (GGS)" and "Growth Guarantee Scheme" are nearly the same, and "North East Commercial Property Investment Fund" and "North East Property Fund" are not. A name made only of such words, such as "The North East Fund", matches only the same name from the same provider. Where a person has corrected the name, the provider or the scheme's page, the correction is compared.
 
-If the published list cannot be read within a few seconds, `published` is `null` and the rest of the draft is given as usual. Once a draft has been approved or rejected, `likelyMatches` is `null`. Addresses that were rejected before come with [FF-257](https://gov-uk.atlassian.net/browse/FF-257), which records decisions.
+If the published list cannot be read within a few seconds, `published` is `null` and the rest of the draft is given as usual. Once a person has decided, `likelyMatches` and `rejectedBefore` are `null`.
 
 To add a page to a draft:
 
@@ -312,8 +343,8 @@ curl --request POST http://localhost:8081/v1/checks \
 ```
 
 - If the page is already one of the draft's, the answer is the check that read it, and it is not fetched again.
-- A draft that has been approved or rejected, or that has 10 pages, gets status 409, "Page not added". So does a page that is being checked for another draft at the time.
-- If the draft is approved or rejected while the page is being fetched, the page starts a new draft.
+- A draft that is no longer waiting for review, or that has 10 pages, gets status 409, "Page not added". So does a page that is being checked for another draft at the time.
+- If a person decides about the draft while the page is being fetched, the page starts a new draft.
 
 A draft holds text from its pages: the site's words for each value, the evidence and the parts to read. Like a copy, it can have people's names in it. Nothing removes drafts, their text or their copies yet: how long to keep them is still to be agreed with the team and data protection colleagues.
 
@@ -372,7 +403,7 @@ The validator has a database of its own, which no other service reads or writes.
 | ----- | ------------- |
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
-| `drafts` | Each draft, and what was built from its pages, as JSON. A check's `draft_id` says which draft its page is in |
+| `drafts` | Each draft, what was built from its pages, as JSON, and what a person decided. A check's `draft_id` says which draft its page is in |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 

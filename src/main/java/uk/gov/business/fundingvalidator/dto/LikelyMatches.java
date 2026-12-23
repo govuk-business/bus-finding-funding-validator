@@ -14,7 +14,7 @@ import uk.gov.business.fundingvalidator.constants.MatchReason;
  * change.
  *
  * @param published on the funding data API's published list, or null if it could not be read
- * @param waitingForReview other drafts waiting for review
+ * @param waitingForReview other drafts waiting for review or being published
  */
 @Schema(
         description = "Schemes that may be the same as the draft's, for a person to check. Each list has the most "
@@ -23,7 +23,9 @@ import uk.gov.business.fundingvalidator.constants.MatchReason;
 public record LikelyMatches(
         @Schema(description = "On the funding data API's published list. Null if the list could not be read.") @Nullable List<Published> published,
 
-        @Schema(description = "Other drafts waiting for review.", requiredMode = REQUIRED)
+        @Schema(
+                description = "Other drafts that are waiting for review, or approved and being published.",
+                requiredMode = REQUIRED)
         List<WaitingForReview> waitingForReview) {
 
     /** The most in each list. */
@@ -43,7 +45,7 @@ public record LikelyMatches(
      * @param provider what its pages give as the provider, if anything
      * @param addresses the pages it was read from
      */
-    @Schema(description = "Another draft waiting for review that may be the same")
+    @Schema(description = "Another draft, not published yet, that may be the same")
     public record WaitingForReview(
             @Schema(requiredMode = REQUIRED) UUID draftId,
             @Nullable String name,

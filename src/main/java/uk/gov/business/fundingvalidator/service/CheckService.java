@@ -101,8 +101,7 @@ public class CheckService {
     private List<CheckEntity> pagesOf(UUID draftId) {
         DraftEntity draft = drafts.findById(draftId).orElseThrow(() -> new DraftNotFoundException(draftId));
         if (draft.getState() != DraftState.WAITING_FOR_REVIEW) {
-            throw new PageNotAddedException(
-                    "The draft has been " + draft.getState().code() + ", so no page can be added");
+            throw new PageNotAddedException("The draft is no longer waiting for review, so no page can be added");
         }
         return repository.findByDraftIdAndStateNot(draftId, CheckState.COULD_NOT_BE_CHECKED.code());
     }

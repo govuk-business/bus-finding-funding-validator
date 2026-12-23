@@ -130,8 +130,14 @@ public final class SameScheme {
         return Optional.empty();
     }
 
-    /** An address in one form, or empty if it is a home page or not a web address. */
+    /** An address in one form, or empty if it is a home page or not a web address. A home page names no scheme. */
     static Optional<String> addressKey(String address) {
+        // Without its query, which can have a slash in it.
+        return pageKey(address).filter(key -> key.split("\\?", 2)[0].contains("/"));
+    }
+
+    /** The address of any page in one form, so that two can be compared, or empty if it is not a web address. */
+    public static Optional<String> pageKey(String address) {
         URI uri;
         try {
             uri = new URI(address.strip());
@@ -144,9 +150,6 @@ public final class SameScheme {
             return Optional.empty();
         }
         String path = uri.getRawPath() == null ? "" : uri.getRawPath().replaceAll("/+$", "");
-        if (path.isEmpty()) {
-            return Optional.empty();
-        }
         int port = uri.getPort();
         String site = host.toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "")
                 + (port == -1 || port == 80 || port == 443 ? "" : ":" + port);

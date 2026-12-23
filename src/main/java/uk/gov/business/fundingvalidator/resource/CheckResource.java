@@ -103,8 +103,8 @@ public class CheckResource {
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
                         responseCode = "409",
-                        description = "The page cannot be added to the draft given in `draftId`: it has been approved "
-                                + "or rejected, it has as many pages as a draft can have, or the page is already being "
+                        description = "The page cannot be added to the draft given in `draftId`: it is no longer "
+                                + "waiting for review, it has as many pages as a draft can have, or the page is already being "
                                 + "checked for another draft.",
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
