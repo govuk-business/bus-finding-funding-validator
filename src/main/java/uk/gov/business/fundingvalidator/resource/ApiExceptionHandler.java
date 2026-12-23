@@ -21,6 +21,7 @@ import uk.gov.business.fundingvalidator.service.AddressNotAcceptedException;
 import uk.gov.business.fundingvalidator.service.AnswersNotAcceptedException;
 import uk.gov.business.fundingvalidator.service.ApiException;
 import uk.gov.business.fundingvalidator.service.CheckNotFoundException;
+import uk.gov.business.fundingvalidator.service.DecisionNotAcceptedException;
 import uk.gov.business.fundingvalidator.service.DraftNotChangedException;
 import uk.gov.business.fundingvalidator.service.DraftNotFoundException;
 import uk.gov.business.fundingvalidator.service.PageNotAddedException;
@@ -53,6 +54,8 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case AnswersNotAcceptedException _ ->
                 problem(HttpStatus.BAD_REQUEST, "Answers not accepted", e.getMessage());
             case CheckNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Check not found", e.getMessage());
+            case DecisionNotAcceptedException _ ->
+                problem(HttpStatus.BAD_REQUEST, "Decision not accepted", e.getMessage());
             case DraftNotChangedException _ -> problem(HttpStatus.CONFLICT, "Draft not changed", e.getMessage());
             case DraftNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Draft not found", e.getMessage());
             case PageNotAddedException _ -> problem(HttpStatus.CONFLICT, "Page not added", e.getMessage());

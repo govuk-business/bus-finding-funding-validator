@@ -10,6 +10,7 @@ public abstract sealed class ApiException extends RuntimeException
         permits AddressNotAcceptedException,
                 AnswersNotAcceptedException,
                 CheckNotFoundException,
+                DecisionNotAcceptedException,
                 DraftNotChangedException,
                 DraftNotFoundException,
                 PageNotAddedException,

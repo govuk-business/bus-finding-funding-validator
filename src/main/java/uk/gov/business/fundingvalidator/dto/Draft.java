@@ -16,13 +16,16 @@ public record Draft(
         @Schema(requiredMode = REQUIRED) UUID id,
 
         @Schema(
-                description = "Goes up with every change to the draft. Send it back with a person's answers.",
+                description =
+                        "Goes up with every change to the draft. Send it back with a person's answers or decision.",
                 requiredMode = REQUIRED)
         int version,
 
         @Schema(
                 description = "`waiting-for-review`: pages can be added, and it is built again when they are read "
-                        + "again. `approved` and `rejected` are final.",
+                        + "again. `being-published`: a person has approved it, and the funding data API is "
+                        + "not yet known to have the scheme. Nothing about it can change. `approved`, which is "
+                        + "published, and `rejected` are final.",
                 requiredMode = REQUIRED)
         DraftState state,
 
@@ -51,10 +54,30 @@ public record Draft(
                 requiredMode = REQUIRED)
         List<String> missing,
 
+        @Schema(description = "Schemes that may be the same, for a person to check. Null once a person has decided.")
+        @Nullable LikelyMatches likelyMatches,
+
         @Schema(
-                description = "Schemes that may be the same, for a person to check. Null once the draft has been "
-                        + "approved or rejected.")
-        @Nullable LikelyMatches likelyMatches) {
+                description = "Earlier drafts that were rejected and were read from one of the same pages, the latest "
+                        + "first, and at most " + RejectedBefore.MOST + ". Null once a person has decided.")
+        @Nullable List<RejectedBefore> rejectedBefore,
+
+        @Schema(description = "What a person decided. Null while the draft is waiting for review.") @Nullable Decision decision) {
+
+    /**
+     * @param schemeId only if it was approved
+     * @param reason only if it was rejected
+     */
+    @Schema(description = "What a person decided about a draft. The draft's `state` says which it was")
+    public record Decision(
+            @Schema(description = "The short reference of the person who decided.", requiredMode = REQUIRED)
+            String decidedBy,
+
+            @Schema(requiredMode = REQUIRED) Instant decidedAt,
+
+            @Schema(description = "The scheme's ID in the funding data API. Only if the draft was approved.") @Nullable String schemeId,
+
+            @Schema(description = "Why it was rejected. Only if it was.") @Nullable String reason) {}
 
     /** @param checkId the check that read it */
     @Schema(description = "A page a draft was read from")

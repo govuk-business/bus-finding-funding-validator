@@ -10,6 +10,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import uk.gov.business.fundingvalidator.dto.Draft;
+import uk.gov.business.fundingvalidator.dto.RejectedBefore;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 
 public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
@@ -47,6 +48,18 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
             where check.draftId in :draftIds and check.state = :state
             order by check.finishedAt, check.id""")
     List<DraftPageAddress> findPageAddressesOfDrafts(Collection<UUID> draftIds, String state);
+
+    /** Every page of every draft that has been rejected, with the decision, the latest first. */
+    @Query("""
+            select new uk.gov.business.fundingvalidator.dto.RejectedBefore(
+                draft.id, coalesce(fetch.finalAddress, fetch.requestedAddress),
+                draft.decidedBy, draft.decidedAt, draft.rejectionReason)
+            from CheckEntity check
+                join DraftEntity draft on draft.id = check.draftId
+                join PageFetchEntity fetch on fetch.id = check.pageFetchId
+            where draft.state = :draftState and check.state = :checkState
+            order by draft.decidedAt desc, draft.id, check.finishedAt, check.id""")
+    List<RejectedBefore> findPagesOfDecidedDrafts(String draftState, String checkState);
 
     List<CheckEntity> findByOrderByRequestedAtDescIdDesc(Limit limit);
 

@@ -16,7 +16,7 @@ flowchart LR
     admin -- "publishes what a person<br/>has approved" --> api
 ```
 
-This is the intended shape. The service takes requests for checks, fetches the pages, keeps copies, builds drafts and looks for schemes that may be the same. The Funding admin asks for checks and shows drafts. Reviewing and publishing them are still to come. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
+This is the intended shape. The service takes requests for checks, fetches the pages, keeps copies, builds drafts and looks for schemes that may be the same. It keeps a person's answers and records what they decide. The Funding admin asks for checks, shows drafts for review and publishes the ones a person approves. Each part comes with a story under [FF-226](https://gov-uk.atlassian.net/browse/FF-226).
 
 Two rules follow from the design:
 
@@ -103,10 +103,41 @@ sequenceDiagram
 2. `service/DraftService` reads the funding data API's specification, and refuses an answer for something that is not a data item or is not of its kind.
 3. In one transaction, it checks that the draft is still waiting for review at that version, puts the answers in place of any earlier ones, and builds the draft again. So what is missing, the suggested ID and the problems all take account of the answers.
 
+## How a decision is recorded
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant A as Funding admin
+    participant V as Funding validator
+    participant F as Funding data API
+    P->>A: Approves the draft
+    A->>V: approve, with the scheme's ID
+    V-->>A: The version of this approval
+    Note over V: being-published
+    A->>F: Adds the scheme
+    alt It is added, or was already
+        A->>V: published, for that version
+        Note over V: approved
+    else It is refused
+        A->>V: not-published, for that version
+        Note over V: waiting-for-review
+    else No answer
+        Note over V: Stays being-published
+        P->>A: Finishes publishing, later
+        A->>F: Adds the same scheme, with the same ID
+    end
+```
+
+1. `service/DraftDecisionService` records who approved the draft, when, and the scheme's ID, before the scheme is sent anywhere. The database allows an ID on only one draft. The draft's new version says which approval it is, as a draft can be approved again after it is refused. What came of it is taken only for that version.
+2. While a draft is being published it takes no answers, pages or other decision, and is not built again. So the scheme can only be sent again as it was, and the funding data API takes an ID once.
+3. The draft keeps its pages, and they keep their copies. Those, the answers and the decision are the evidence for what was published.
+4. When a draft waiting for review is read, its pages are compared with those of every rejected draft, in the way that likely matches compare pages. A home page counts as the same as itself here.
+
 ## How likely matches are found
 
 1. When a draft waiting for review is read, `service/DraftService` asks `fundingdata/FundingDataClient` for the funding data API's published list. That is done before the transaction. A person is waiting, so it gives up after 2 seconds to connect or 4 to answer, well inside the Funding admin's 10 seconds. If the list cannot be read, the draft is given without it.
-2. In a read-only transaction, the draft, its pages and the other drafts waiting for review are read, with the other drafts' pages in one query.
+2. In a read-only transaction, the draft, its pages and the other drafts that are waiting for review or being published are read, with the other drafts' pages in one query.
 3. `matching/SameScheme` compares the draft with each published scheme and each other draft: first their pages, then their names and providers. The rules come from the North East spike ([FF-121](https://gov-uk.atlassian.net/browse/FF-121)) and TPX's prototype, and the tests hold the cases they got wrong.
 4. That is done after the transaction. The matches go into the answer, most alike first. They are not saved.
 
@@ -138,6 +169,8 @@ sequenceDiagram
 | Likely matches only suggest | The same scheme is often listed under different names, and different schemes can share a page or a name. A wrong match costs a person a moment, and a wrongly joined scheme could hide one from businesses |
 | A blank that a person left on purpose is recorded, and is not the same as no answer | In a published scheme, no closing date means no deadline and no area means the whole of the UK. If the two looked the same, a scheme could be published as open to all only because nobody had looked |
 | A person's answers are refused if the draft has changed since they read it | A page may have been added, or someone else may have answered. Saving over that would lose it with nobody knowing |
+| An approval is recorded before the scheme is published, not only after | If it were recorded only after, a failure between the two would leave a published scheme and an open draft. Someone could then change the ID and publish it again. Recorded first, the worst that can happen is a draft that has to be finished by pressing a button |
+| The validator does not check a scheme's ID, or that every question is answered, when a draft is approved | The funding data API holds the rules for a scheme, and the Funding admin knows what a person has to answer. A copy of either here could fall out of step |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |
 | A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |

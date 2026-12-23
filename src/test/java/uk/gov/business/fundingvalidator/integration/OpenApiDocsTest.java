@@ -36,6 +36,10 @@ class OpenApiDocsTest extends IntegrationTestBase {
                         "/v1/checks/{id}",
                         "/v1/drafts/{id}",
                         "/v1/drafts/{id}/answers",
+                        "/v1/drafts/{id}/approve",
+                        "/v1/drafts/{id}/published",
+                        "/v1/drafts/{id}/not-published",
+                        "/v1/drafts/{id}/reject",
                         "/v1/drafts/read-again");
     }
 
@@ -48,7 +52,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
                 .contains(
                         "\"fetching-not-set-up\",\"interrupted\",\"funding-data-not-set-up\",\"funding-data-not-available\","
                                 + "\"validator-failed\"")
-                .contains("\"waiting-for-review\",\"approved\",\"rejected\"")
+                .contains("\"waiting-for-review\",\"being-published\",\"approved\",\"rejected\"")
                 .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"")
                 .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"");
         assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))

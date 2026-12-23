@@ -5,9 +5,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -28,6 +30,7 @@ import uk.gov.business.fundingvalidator.draft.DraftContent;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
 import uk.gov.business.fundingvalidator.dto.LikelyMatches;
+import uk.gov.business.fundingvalidator.dto.RejectedBefore;
 import uk.gov.business.fundingvalidator.fundingdata.FundingData;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
@@ -95,8 +98,8 @@ public class DraftService {
 
     /**
      * Adds a page that has been read to the draft it was asked for, or to a new one, and builds the draft again. The
-     * check is then ready for review. If the draft it was asked for has been approved or rejected since, the page starts
-     * a new one.
+     * check is then ready for review. If a person has decided about the draft it was asked for since, the page starts a
+     * new one.
      *
      * <p>The check given is not changed, so that what came of it can still be recorded if this fails.
      *
@@ -164,8 +167,9 @@ public class DraftService {
 
     /**
      * A draft. One waiting for review has the schemes that may be the same as it: on the published list, and among the
-     * other drafts waiting for review. If the published list cannot be read, the draft is still given, without it. A
-     * draft that has been decided has none, as they no longer help.
+     * other drafts that are not published yet. It also has the earlier drafts from the same pages that were rejected. If the
+     * published list cannot be read, the draft is still given, without it. A draft that has been decided has none of
+     * these, as they no longer help.
      */
     public Draft get(UUID id) {
         boolean waiting = drafts.findById(id)
@@ -178,7 +182,12 @@ public class DraftService {
             DraftEntity draft = drafts.findById(id).orElseThrow(() -> new DraftNotFoundException(id));
             List<Draft.Page> pages = pagesOfDraft(draft.getId());
             boolean stillWaiting = draft.getState() == DraftState.WAITING_FOR_REVIEW;
-            return new Read(draft, content(draft), pages, stillWaiting ? othersWaiting(draft.getId()) : null);
+            return new Read(
+                    draft,
+                    content(draft),
+                    pages,
+                    stillWaiting ? othersNotPublished(draft.getId()) : null,
+                    stillWaiting ? rejectedBefore(pages) : null);
         }));
         // The comparing needs nothing more from the database.
         @Nullable LikelyMatches likelyMatches = read.others() == null
@@ -196,7 +205,33 @@ public class DraftService {
                 read.content().parts(),
                 read.content().suggestedId(),
                 read.content().missing(),
-                likelyMatches);
+                likelyMatches,
+                read.rejectedBefore(),
+                decision(read.draft()));
+    }
+
+    private static Draft.@Nullable Decision decision(DraftEntity draft) {
+        String decidedBy = draft.getDecidedBy();
+        Instant decidedAt = draft.getDecidedAt();
+        return decidedBy == null || decidedAt == null
+                ? null
+                : new Draft.Decision(decidedBy, decidedAt, draft.getSchemeId(), draft.getRejectionReason());
+    }
+
+    // Once for each draft, with the first of its pages that is the same as one of these. The addresses are compared
+    // here
+    // and not in the database, so that the same page is the same everywhere.
+    private List<RejectedBefore> rejectedBefore(List<Draft.Page> pages) {
+        Set<String> keys = pages.stream()
+                .flatMap(page -> SameScheme.pageKey(page.address()).stream())
+                .collect(Collectors.toSet());
+        var found = new LinkedHashMap<UUID, RejectedBefore>();
+        checks.findPagesOfDecidedDrafts(DraftState.REJECTED.code(), CheckState.READY_FOR_REVIEW.code()).stream()
+                .filter(rejected -> SameScheme.pageKey(rejected.address())
+                        .filter(keys::contains)
+                        .isPresent())
+                .forEach(rejected -> found.putIfAbsent(rejected.draftId(), rejected));
+        return found.values().stream().limit(RejectedBefore.MOST).toList();
     }
 
     // A draft as read, and the other drafts waiting for review if it is waiting too.
@@ -204,7 +239,8 @@ public class DraftService {
             DraftEntity draft,
             DraftContent content,
             List<Draft.Page> pages,
-            @Nullable List<Other> others) {
+            @Nullable List<Other> others,
+            @Nullable List<RejectedBefore> rejectedBefore) {
 
         Listed listed() {
             return DraftService.listed(
@@ -214,12 +250,16 @@ public class DraftService {
 
     private record Other(UUID id, Listed listed, List<String> addresses) {}
 
-    // The other drafts waiting for review, oldest first, with their pages in one query.
-    private List<Other> othersWaiting(UUID draftId) {
-        List<DraftEntity> waiting =
-                drafts.findByStateOrderByCreatedAtAscIdAsc(DraftState.WAITING_FOR_REVIEW.code()).stream()
-                        .filter(other -> !other.getId().equals(draftId))
-                        .toList();
+    // The other drafts that are not published yet, oldest first, with their pages in one query. One that is being
+    // published
+    // may not be on the published list.
+    private List<Other> othersNotPublished(UUID draftId) {
+        List<DraftEntity> waiting = drafts
+                .findByStateInOrderByCreatedAtAscIdAsc(
+                        List.of(DraftState.WAITING_FOR_REVIEW.code(), DraftState.BEING_PUBLISHED.code()))
+                .stream()
+                .filter(other -> !other.getId().equals(draftId))
+                .toList();
         if (waiting.isEmpty()) {
             return List.of();
         }
@@ -350,7 +390,7 @@ public class DraftService {
      * @param answers each answer under the data item's name in the funding data API. A node that holds null leaves it
      *     blank on purpose
      * @throws DraftNotFoundException if there is no draft with this identifier
-     * @throws DraftNotChangedException if the draft has changed since, or has been approved or rejected
+     * @throws DraftNotChangedException if the draft has changed since, or is not waiting for review
      * @throws AnswersNotAcceptedException if an answer is not for a data item the API has, or is not of its kind
      */
     public void answer(UUID id, int version, Map<String, JsonNode> answers) {
@@ -372,21 +412,17 @@ public class DraftService {
             transaction.executeWithoutResult(_ -> {
                 DraftEntity draft = drafts.findById(id).orElseThrow(() -> new DraftNotFoundException(id));
                 if (draft.getState() != DraftState.WAITING_FOR_REVIEW) {
-                    throw new DraftNotChangedException("The draft has already been approved or rejected");
+                    throw DraftNotChangedException.notWaiting();
                 }
                 if (!Objects.equals(version, draft.getVersion())) {
-                    throw changedSince();
+                    throw DraftNotChangedException.changedSince();
                 }
                 build(draft, data, answers);
             });
         } catch (ObjectOptimisticLockingFailureException e) {
             // It changed while the answers were being saved. They were given for the draft as it was.
-            throw changedSince();
+            throw DraftNotChangedException.changedSince();
         }
-    }
-
-    private static DraftNotChangedException changedSince() {
-        return new DraftNotChangedException("The draft has changed since it was read");
     }
 
     // The API checks every rule when a scheme is published. This keeps out what could not be shown again, and an empty

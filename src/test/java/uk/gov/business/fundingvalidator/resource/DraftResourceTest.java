@@ -42,6 +42,8 @@ import uk.gov.business.fundingvalidator.dto.DraftAnswers;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
 import uk.gov.business.fundingvalidator.dto.LikelyMatches;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
+import uk.gov.business.fundingvalidator.dto.Publishing;
+import uk.gov.business.fundingvalidator.dto.RejectedBefore;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
@@ -157,6 +159,32 @@ class DraftResourceTest extends IntegrationTestBase {
             expectProblem(
                     webTestClient
                             .put()
+                            .uri(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .exchange(),
+                    401,
+                    "Token required");
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"approve", "published", "not-published", "reject"})
+        void decidingNeedsTheWriteRole(String decision) {
+            String path = "/v1/drafts/" + UUID.randomUUID() + "/" + decision;
+            String body = "{\"version\": 0, \"schemeId\": \"a-grant\", \"reason\": \"Not a scheme\"}";
+            expectProblem(
+                    webTestClient
+                            .post()
+                            .uri(path)
+                            .headers(setAuthorisation(Roles.READ))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .exchange(),
+                    403,
+                    "Not allowed");
+            expectProblem(
+                    webTestClient
+                            .post()
                             .uri(path)
                             .contentType(MediaType.APPLICATION_JSON)
                             .bodyValue(body)
@@ -356,12 +384,12 @@ class DraftResourceTest extends IntegrationTestBase {
         @Test
         void pageCannotBeAddedToDraftThatHasBeenDecided() {
             UUID draftId = draftFrom(PAGE);
-            for (var state : List.of(DraftState.APPROVED, DraftState.REJECTED)) {
+            for (var state : List.of(DraftState.BEING_PUBLISHED, DraftState.APPROVED, DraftState.REJECTED)) {
                 setState(draftId, state);
 
                 expectProblem(ask(OTHER_PAGE, draftId), 409, "Page not added")
                         .jsonPath("detail")
-                        .isEqualTo("The draft has been " + state.code() + ", so no page can be added");
+                        .isEqualTo("The draft is no longer waiting for review, so no page can be added");
             }
             assertThat(checks.count()).isOne();
         }
@@ -551,19 +579,6 @@ class DraftResourceTest extends IntegrationTestBase {
             assertThat(draft(draftId).items().get("type").answered()).isFalse();
         }
 
-        // Until another transaction is waiting for this one.
-        private void waitUntilHeldUp() {
-            long giveUpAt = System.nanoTime() + Duration.ofSeconds(4).toNanos();
-            while (jdbcClient
-                            .sql("select count(*) from pg_locks where not granted")
-                            .query(Long.class)
-                            .single()
-                    == 0) {
-                assertThat(System.nanoTime()).as("Nothing was held up").isLessThan(giveUpAt);
-                Thread.onSpinWait();
-            }
-        }
-
         @Test
         void answersForAnEarlierVersionAreNotKept() {
             UUID draftId = draftFrom(PAGE);
@@ -630,24 +645,6 @@ class DraftResourceTest extends IntegrationTestBase {
                     "Funding data not available");
             assertThat(draft(draftId).items().get("type").answered()).isFalse();
         }
-
-        // Sends the answers for the draft as it is now.
-        private WebTestClient.ResponseSpec answer(UUID draftId, String answers) {
-            return send(
-                    draftId,
-                    "{\"version\": %d, \"answers\": %s}"
-                            .formatted(draft(draftId).version(), answers));
-        }
-
-        private WebTestClient.ResponseSpec send(UUID draftId, String body) {
-            return webTestClient
-                    .put()
-                    .uri("/v1/drafts/" + draftId + "/answers")
-                    .headers(setAuthorisation(Roles.WRITE))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .bodyValue(body)
-                    .exchange();
-        }
     }
 
     @Nested
@@ -702,6 +699,12 @@ class DraftResourceTest extends IntegrationTestBase {
             assertThat(matches.waitingForReview())
                     .containsExactly(new LikelyMatches.WaitingForReview(
                             second, "Growth Grant", "Example Council", List.of(PAGE), MatchReason.SAME_ADDRESS));
+
+            // It may not be on the published list yet.
+            setState(second, DraftState.BEING_PUBLISHED);
+            assertThat(draft(first).likelyMatches().waitingForReview())
+                    .extracting(LikelyMatches.WaitingForReview::draftId)
+                    .containsExactly(second);
         }
 
         @Test
@@ -804,6 +807,382 @@ class DraftResourceTest extends IntegrationTestBase {
         }
     }
 
+    @Nested
+    class Deciding {
+
+        @Test
+        void approvedDraftIsBeingPublishedUntilTheSchemeIsKnownToBe() {
+            UUID draftId = draftFrom(PAGE);
+
+            approve(draftId, "growth-grant").expectStatus().isOk();
+
+            var draft = draft(draftId);
+            assertThat(draft.state()).isEqualTo(DraftState.BEING_PUBLISHED);
+            var decision = Objects.requireNonNull(draft.decision());
+            assertThat(decision.decidedBy()).isEqualTo(PERSON);
+            assertThat(decision.decidedAt()).isBetween(Instant.now().minusSeconds(60), Instant.now());
+            assertThat(decision.schemeId()).isEqualTo("growth-grant");
+            assertThat(decision.reason()).isNull();
+            assertThat(draft.likelyMatches()).isNull();
+            assertThat(draft.rejectedBefore()).isNull();
+            assertThat(jdbcClient
+                            .sql("select decided_by_service from drafts")
+                            .query(String.class)
+                            .single())
+                    .isEqualTo("funding-admin");
+
+            say(draftId, "published").expectStatus().isNoContent();
+
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.APPROVED);
+            assertThat(draft(draftId).decision()).isEqualTo(decision);
+            // The copy it was made from is still there.
+            assertThat(copyOfFirstPage(draftId)).contains("Growth Grant");
+        }
+
+        @Test
+        void sayingTwiceThatItIsPublishedChangesNothing() {
+            UUID draftId = draftFrom(PAGE);
+            approve(draftId, "growth-grant").expectStatus().isOk();
+            say(draftId, "published").expectStatus().isNoContent();
+            var before = draft(draftId);
+
+            say(draftId, "published").expectStatus().isNoContent();
+
+            assertThat(draft(draftId)).isEqualTo(before);
+            expectProblem(say(draftId, "not-published"), 409, "Draft not changed");
+        }
+
+        @Test
+        void draftWhoseSchemeWasRefusedCanBeChangedAndApprovedAgain() {
+            UUID draftId = draftFrom(PAGE);
+            answer(draftId, "{\"type\": \"grant\"}").expectStatus().isNoContent();
+            approve(draftId, "growth-grant").expectStatus().isOk();
+
+            say(draftId, "not-published").expectStatus().isNoContent();
+
+            var draft = draft(draftId);
+            assertThat(draft.state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+            assertThat(draft.decision()).isNull();
+            assertThat(draft.items().get("type").correction()).hasToString("\"grant\"");
+            answer(draftId, "{\"type\": \"loan\"}").expectStatus().isNoContent();
+            approve(draftId, "growth-loan").expectStatus().isOk();
+            assertThat(Objects.requireNonNull(draft(draftId).decision()).schemeId())
+                    .isEqualTo("growth-loan");
+        }
+
+        @Test
+        void approvalAnswersWithTheVersionItIsKnownBy() {
+            UUID draftId = draftFrom(PAGE);
+
+            int version = approve(draftId, "growth-grant")
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(Publishing.class)
+                    .returnResult()
+                    .getResponseBody()
+                    .version();
+
+            assertThat(version).isEqualTo(draft(draftId).version());
+            expectProblem(decide(draftId, "published", "{}", null), 400, "Bad request");
+        }
+
+        // Otherwise the draft would be open while its scheme is published, and could be published again with another
+        // ID.
+        @ParameterizedTest
+        @ValueSource(strings = {"published", "not-published"})
+        void lateMessageAboutAnEarlierApprovalDoesNotChangeALaterOne(String outcome) {
+            UUID draftId = draftFrom(PAGE);
+            approve(draftId, "growth-grant").expectStatus().isOk();
+            int first = draft(draftId).version();
+            say(draftId, "not-published").expectStatus().isNoContent();
+            approve(draftId, "growth-grant").expectStatus().isOk();
+            var before = draft(draftId);
+
+            expectProblem(say(draftId, outcome, first), 409, "Draft not changed")
+                    .jsonPath("detail")
+                    .isEqualTo("The draft has been approved again since");
+
+            assertThat(draft(draftId)).isEqualTo(before);
+        }
+
+        // Each reads the draft before the other has saved.
+        @Test
+        void twoPeopleCanFinishPublishingAtOnce(CapturedOutput output) {
+            UUID draftId = draftFrom(PAGE);
+            approve(draftId, "growth-grant").expectStatus().isOk();
+            int version = draft(draftId).version();
+
+            var finishing = Objects.requireNonNull(transaction.execute(_ -> {
+                jdbcClient
+                        .sql("update drafts set state = 'approved', version = version + 1")
+                        .update();
+                var sent = CompletableFuture.supplyAsync(() -> say(draftId, "published", version));
+                waitUntilHeldUp();
+                return sent;
+            }));
+
+            finishing.join().expectStatus().isNoContent();
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.APPROVED);
+            assertThat(output).doesNotContain("A draft was published");
+        }
+
+        @Test
+        void nothingAboutADraftChangesWhileItIsBeingPublished() {
+            UUID draftId = draftFrom(PAGE);
+            approve(draftId, "growth-grant").expectStatus().isOk();
+            var before = draft(draftId);
+
+            expectProblem(answer(draftId, "{\"type\": \"loan\"}"), 409, "Draft not changed");
+            expectProblem(approve(draftId, "another-id"), 409, "Draft not changed");
+            expectProblem(reject(draftId, "Changed my mind"), 409, "Draft not changed");
+            expectProblem(ask(OTHER_PAGE, draftId), 409, "Page not added");
+            readAgain(Roles.WRITE).expectStatus().isOk();
+
+            assertThat(draft(draftId)).isEqualTo(before);
+        }
+
+        @Test
+        void twoDraftsCannotBePublishedAsTheSameScheme() {
+            UUID first = draftFrom(PAGE);
+            UUID second = draftFrom(OTHER_PAGE);
+            approve(first, "growth-grant").expectStatus().isOk();
+
+            expectProblem(approve(second, "growth-grant"), 400, "Decision not accepted")
+                    .jsonPath("detail")
+                    .isEqualTo("Another draft has been approved with this ID. Choose another ID");
+
+            assertThat(draft(second).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+            // Once the first is refused, its ID can be used again.
+            say(first, "not-published").expectStatus().isNoContent();
+            approve(second, "growth-grant").expectStatus().isOk();
+        }
+
+        // Neither sees the other's ID when it looks, so the database has to refuse the second.
+        @Test
+        void twoDraftsApprovedWithTheSameIdAtOnceAreNotBothApproved() {
+            UUID first = draftFrom(PAGE);
+            UUID second = draftFrom(OTHER_PAGE);
+
+            var approving = Objects.requireNonNull(transaction.execute(_ -> {
+                jdbcClient.sql("""
+                                update drafts set state = 'being-published', decided_by = 'team-2',
+                                    decided_by_service = 'funding-admin', decided_with_token = 'token-2',
+                                    decided_at = now(), scheme_id = 'growth-grant'
+                                where id = :id""").param("id", first).update();
+                var sent = CompletableFuture.supplyAsync(() -> approve(second, "growth-grant"));
+                waitUntilHeldUp();
+                return sent;
+            }));
+
+            expectProblem(approving.join(), 400, "Decision not accepted");
+            assertThat(draft(second).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @Test
+        void rejectedDraftSaysWhoWhenAndWhy() {
+            UUID draftId = draftFrom(PAGE);
+
+            reject(draftId, "  It is for lenders,\nnot businesses ")
+                    .expectStatus()
+                    .isNoContent();
+
+            var draft = draft(draftId);
+            assertThat(draft.state()).isEqualTo(DraftState.REJECTED);
+            var decision = Objects.requireNonNull(draft.decision());
+            assertThat(decision.decidedBy()).isEqualTo(PERSON);
+            assertThat(decision.reason()).isEqualTo("It is for lenders,\nnot businesses");
+            assertThat(decision.schemeId()).isNull();
+            expectProblem(say(draftId, "published"), 409, "Draft not changed");
+            expectProblem(say(draftId, "not-published"), 409, "Draft not changed");
+        }
+
+        @Test
+        void draftCannotBeRejectedWithoutAReasonOrWithOneThatIsTooLong() {
+            UUID draftId = draftFrom(PAGE);
+
+            for (String reason : List.of("", " \n ", "a".repeat(501))) {
+                expectProblem(reject(draftId, reason), 400, "Decision not accepted");
+            }
+            expectProblem(
+                    decide(
+                            draftId,
+                            "reject",
+                            "{\"version\": %d}".formatted(draft(draftId).version()),
+                            PERSON),
+                    400,
+                    "Bad request");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+            reject(draftId, "a".repeat(500)).expectStatus().isNoContent();
+        }
+
+        @Test
+        void draftCannotBeApprovedWithoutAnId() {
+            UUID draftId = draftFrom(PAGE);
+
+            expectProblem(approve(draftId, " "), 400, "Decision not accepted");
+            expectProblem(approve(draftId, "a".repeat(501)), 400, "Decision not accepted");
+            expectProblem(decide(draftId, "approve", "{\"schemeId\": \"growth-grant\"}", PERSON), 400, "Bad request");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"approve", "reject"})
+        void decisionIsForTheVersionThePersonSaw(String decision) {
+            UUID draftId = draftFrom(PAGE);
+            int version = draft(draftId).version();
+            answer(draftId, "{\"type\": \"grant\"}").expectStatus().isNoContent();
+
+            expectProblem(decide(draftId, decision, decisionBody(version), PERSON), 409, "Draft not changed")
+                    .jsonPath("detail")
+                    .isEqualTo("The draft has changed since it was read");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"approve", "reject"})
+        void decisionIsNotRecordedIfTheDraftChangesMeanwhile(String decision) {
+            UUID draftId = draftFrom(PAGE);
+            String body = decisionBody(draft(draftId).version());
+
+            var deciding = Objects.requireNonNull(transaction.execute(_ -> {
+                jdbcClient.sql("update drafts set version = version + 1").update();
+                var sent = CompletableFuture.supplyAsync(() -> decide(draftId, decision, body, PERSON));
+                waitUntilHeldUp();
+                return sent;
+            }));
+
+            expectProblem(deciding.join(), 409, "Draft not changed");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"approve", "reject"})
+        void decisionNeedsAPersonAndNeverTheirEmailAddress(String decision) {
+            UUID draftId = draftFrom(PAGE);
+            String body = decisionBody(draft(draftId).version());
+
+            expectProblem(decide(draftId, decision, body, null), 400, "Person not given");
+            expectProblem(decide(draftId, decision, body, "someone@example.org"), 400, "Person not given");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"approve", "published", "not-published", "reject"})
+        void draftThatDoesNotExistIsNotFound(String decision) {
+            expectProblem(decide(UUID.randomUUID(), decision, decisionBody(0), PERSON), 404, "Draft not found");
+        }
+
+        @Test
+        void draftNotApprovedCannotBePublished() {
+            UUID draftId = draftFrom(PAGE);
+
+            expectProblem(say(draftId, "published"), 409, "Draft not changed");
+            expectProblem(say(draftId, "not-published"), 409, "Draft not changed");
+            assertThat(draft(draftId).state()).isEqualTo(DraftState.WAITING_FOR_REVIEW);
+        }
+
+        @Test
+        void draftFromAPageThatWasRejectedBeforeSaysSo() {
+            UUID rejected = draftFrom(PAGE);
+            ask(OTHER_PAGE, rejected).expectStatus().isAccepted();
+            worker.run();
+            reject(rejected, "It is for lenders").expectStatus().isNoContent();
+            UUID approved = draftFrom(OTHER_PAGE);
+            setState(approved, DraftState.APPROVED);
+
+            UUID again = draftFrom(OTHER_PAGE);
+
+            var before = Objects.requireNonNull(draft(again).rejectedBefore());
+            var decision = Objects.requireNonNull(draft(rejected).decision());
+            assertThat(before)
+                    .containsExactly(new RejectedBefore(
+                            rejected, OTHER_PAGE, PERSON, decision.decidedAt(), "It is for lenders"));
+        }
+
+        @Test
+        void homePageThatWasRejectedIsKnownToo() {
+            site.page("https://funding.example/", "<h1>Growth Grant</h1>");
+            reject(draftFrom("https://funding.example/"), "It is a home page")
+                    .expectStatus()
+                    .isNoContent();
+
+            assertThat(draft(draftFrom("https://funding.example/")).rejectedBefore())
+                    .extracting(RejectedBefore::reason)
+                    .containsExactly("It is a home page");
+        }
+
+        @Test
+        void eachRejectedDraftIsGivenOnceTheLatestFirst() {
+            UUID first = draftFrom(PAGE);
+            ask(OTHER_PAGE, first).expectStatus().isAccepted();
+            worker.run();
+            reject(first, "First").expectStatus().isNoContent();
+            UUID second = draftFrom(PAGE);
+            reject(second, "Second").expectStatus().isNoContent();
+            UUID again = draftFrom(PAGE);
+            ask(OTHER_PAGE, again).expectStatus().isAccepted();
+            worker.run();
+
+            assertThat(draft(again).rejectedBefore())
+                    .extracting(RejectedBefore::draftId)
+                    .containsExactly(second, first);
+        }
+
+        @Test
+        void draftFromAnotherPageSaysNothingOfIt() {
+            reject(draftFrom(PAGE), "It is for lenders").expectStatus().isNoContent();
+
+            assertThat(draft(draftFrom(OTHER_PAGE)).rejectedBefore()).isEmpty();
+        }
+
+        private WebTestClient.ResponseSpec approve(UUID draftId, String schemeId) {
+            return decide(
+                    draftId,
+                    "approve",
+                    "{\"version\": %d, \"schemeId\": \"%s\"}"
+                            .formatted(draft(draftId).version(), schemeId),
+                    PERSON);
+        }
+
+        private WebTestClient.ResponseSpec reject(UUID draftId, String reason) {
+            return decide(
+                    draftId,
+                    "reject",
+                    "{\"version\": %d, \"reason\": \"%s\"}"
+                            .formatted(draft(draftId).version(), reason.replace("\n", "\\n")),
+                    PERSON);
+        }
+
+        // What came of the approval the draft has now.
+        private WebTestClient.ResponseSpec say(UUID draftId, String outcome) {
+            return say(draftId, outcome, draft(draftId).version());
+        }
+
+        private WebTestClient.ResponseSpec say(UUID draftId, String outcome, int version) {
+            return decide(draftId, outcome, "{\"version\": %d}".formatted(version), null);
+        }
+
+        // Has what both decisions need.
+        private String decisionBody(int version) {
+            return "{\"version\": %d, \"schemeId\": \"growth-grant\", \"reason\": \"Not a scheme\"}".formatted(version);
+        }
+
+        private WebTestClient.ResponseSpec decide(UUID draftId, String decision, String body, @Nullable String person) {
+            return webTestClient
+                    .post()
+                    .uri("/v1/drafts/" + draftId + "/" + decision)
+                    .headers(setAuthorisation(Roles.WRITE))
+                    .headers(headers -> {
+                        if (person != null) {
+                            headers.set(RequestedBy.HEADER, person);
+                        }
+                    })
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(body)
+                    .exchange();
+        }
+    }
+
     private void correct(UUID draftId, String item, String value) {
         jdbcClient
                 .sql(
@@ -813,6 +1192,36 @@ class DraftResourceTest extends IntegrationTestBase {
                 .param("value", value)
                 .param("id", draftId)
                 .update();
+    }
+
+    // Until another transaction is waiting for this one.
+    private void waitUntilHeldUp() {
+        long giveUpAt = System.nanoTime() + Duration.ofSeconds(4).toNanos();
+        while (jdbcClient
+                        .sql("select count(*) from pg_locks where not granted")
+                        .query(Long.class)
+                        .single()
+                == 0) {
+            assertThat(System.nanoTime()).as("Nothing was held up").isLessThan(giveUpAt);
+            Thread.onSpinWait();
+        }
+    }
+
+    // Sends the answers for the draft as it is now.
+    private WebTestClient.ResponseSpec answer(UUID draftId, String answers) {
+        return send(
+                draftId,
+                "{\"version\": %d, \"answers\": %s}".formatted(draft(draftId).version(), answers));
+    }
+
+    private WebTestClient.ResponseSpec send(UUID draftId, String body) {
+        return webTestClient
+                .put()
+                .uri("/v1/drafts/" + draftId + "/answers")
+                .headers(setAuthorisation(Roles.WRITE))
+                .contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(body)
+                .exchange();
     }
 
     // A draft from one page, read by the worker.
@@ -869,11 +1278,12 @@ class DraftResourceTest extends IntegrationTestBase {
     }
 
     private void setState(UUID draftId, DraftState state) {
-        jdbcClient
-                .sql("update drafts set state = :state where id = :id")
-                .param("state", state.code())
-                .param("id", draftId)
-                .update();
+        jdbcClient.sql("""
+                        update drafts set state = :state, decided_by = 'team-1', decided_by_service = 'funding-admin',
+                            decided_with_token = 'token-1', decided_at = now(),
+                            scheme_id = case when :state = 'rejected' then null else 'scheme-' || id end,
+                            rejection_reason = case when :state = 'rejected' then 'Not a scheme' end
+                        where id = :id""").param("state", state.code()).param("id", draftId).update();
     }
 
     // Makes every copy kept so far look this many days old.
