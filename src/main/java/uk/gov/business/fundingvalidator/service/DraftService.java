@@ -33,6 +33,8 @@ import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableExcep
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataSource;
 import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
+import uk.gov.business.fundingvalidator.fundingdata.SchemeFormat;
+import uk.gov.business.fundingvalidator.fundingdata.SchemeFormat.Property;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 import uk.gov.business.fundingvalidator.jpa.DraftEntity;
 import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
@@ -186,6 +188,7 @@ public class DraftService {
                         waitingForReview(read.listed(), read.others()));
         return new Draft(
                 read.draft().getId(),
+                Objects.requireNonNull(read.draft().getVersion()),
                 read.draft().getState(),
                 read.pages(),
                 read.draft().getBuiltAt(),
@@ -322,9 +325,9 @@ public class DraftService {
         if (item == null) {
             return List.of();
         }
-        JsonNode corrected = item.correction();
-        if (corrected != null) {
-            return corrected.isString() ? List.of(corrected.asString()) : List.of();
+        if (item.answered()) {
+            JsonNode corrected = item.correction();
+            return corrected != null && corrected.isString() ? List.of(corrected.asString()) : List.of();
         }
         return item.values().stream()
                 .map(found -> found.value() != null && found.value().isString()
@@ -339,7 +342,81 @@ public class DraftService {
         return checks.findPagesOfDraft(draftId, CheckState.READY_FOR_REVIEW.code());
     }
 
+    /**
+     * Keeps everything a person has answered so far, in place of any earlier answers, and builds the draft again with
+     * them. A review can then be left and picked up again, by them or by someone else.
+     *
+     * @param version the version of the draft the person was looking at
+     * @param answers each answer under the data item's name in the funding data API. A node that holds null leaves it
+     *     blank on purpose
+     * @throws DraftNotFoundException if there is no draft with this identifier
+     * @throws DraftNotChangedException if the draft has changed since, or has been approved or rejected
+     * @throws AnswersNotAcceptedException if an answer is not for a data item the API has, or is not of its kind
+     */
+    public void answer(UUID id, int version, Map<String, JsonNode> answers) {
+        if (!drafts.existsById(id)) {
+            throw new DraftNotFoundException(id);
+        }
+        FundingData data = fundingData.readWhileSomeoneWaits();
+        answers.forEach((name, answer) -> {
+            Property property = data.format().properties().get(name);
+            if (property == null) {
+                throw new AnswersNotAcceptedException("There is an answer for something that is not a data item");
+            }
+            if (!isOfKind(property.kind(), answer)) {
+                throw new AnswersNotAcceptedException(
+                        "The answer for %s is not the kind of value it takes".formatted(name));
+            }
+        });
+        try {
+            transaction.executeWithoutResult(_ -> {
+                DraftEntity draft = drafts.findById(id).orElseThrow(() -> new DraftNotFoundException(id));
+                if (draft.getState() != DraftState.WAITING_FOR_REVIEW) {
+                    throw new DraftNotChangedException("The draft has already been approved or rejected");
+                }
+                if (!Objects.equals(version, draft.getVersion())) {
+                    throw changedSince();
+                }
+                build(draft, data, answers);
+            });
+        } catch (ObjectOptimisticLockingFailureException e) {
+            // It changed while the answers were being saved. They were given for the draft as it was.
+            throw changedSince();
+        }
+    }
+
+    private static DraftNotChangedException changedSince() {
+        return new DraftNotChangedException("The draft has changed since it was read");
+    }
+
+    // The API checks every rule when a scheme is published. This keeps out what could not be shown again, and an empty
+    // value, as a blank left on purpose is always null.
+    private static boolean isOfKind(SchemeFormat.Kind kind, JsonNode answer) {
+        return answer.isNull()
+                || switch (kind) {
+                    case TEXT, ADDRESS, DATE ->
+                        answer.isString() && !answer.asString().isBlank();
+                    case WHOLE_NUMBER -> answer.isIntegralNumber();
+                    case YES_OR_NO -> answer.isBoolean();
+                    case LIST -> answer.isArray() && !answer.isEmpty();
+                    case AREAS -> answer.isObject() && !answer.isEmpty();
+                    case AMOUNT ->
+                        answer.isObject()
+                                && !answer.isEmpty()
+                                && answer.valueStream().allMatch(end -> end.isNull() || end.isIntegralNumber());
+                    case OTHER -> true;
+                };
+    }
+
     private void build(DraftEntity draft, FundingData data) {
+        build(
+                draft,
+                data,
+                draft.getContent().equals("{}") ? Map.of() : content(draft).answers());
+    }
+
+    // The answers are kept, and everything else is read afresh.
+    private void build(DraftEntity draft, FundingData data, Map<String, JsonNode> answers) {
         List<CheckEntity> pages = pagesOf(draft.getId());
         Map<UUID, PageFetchEntity> fetched =
                 fetches
@@ -360,8 +437,7 @@ public class DraftService {
             String address = Objects.requireNonNullElse(fetch.getFinalAddress(), fetch.getRequestedAddress());
             read.add(new DraftBuilder.Page(address, SchemeReader.read(copy, address, fetch.getFetchedAt())));
         }
-        DraftContent before = draft.getContent().equals("{}") ? null : content(draft);
-        draft.built(jsonMapper.writeValueAsString(DraftBuilder.build(data, read, before)), now());
+        draft.built(jsonMapper.writeValueAsString(DraftBuilder.build(data, read, answers)), now());
         drafts.saveAndFlush(draft);
     }
 

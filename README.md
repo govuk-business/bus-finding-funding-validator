@@ -236,6 +236,7 @@ A draft is one scheme, built from up to 10 pages that were read, in the format t
 | Request | Role | What it does |
 | ------- | ---- | ------------ |
 | `GET /v1/drafts/{id}` | `FUNDING_VALIDATOR__RO` | One draft: its pages, each data item with its mark, values and evidence, and the [schemes that may be the same](#likely-matches) |
+| `PUT /v1/drafts/{id}/answers` | `FUNDING_VALIDATOR__RW` | Keeps [what a person has answered](#a-persons-answers) about the draft so far |
 | `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
 
 Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and list of areas, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
@@ -250,7 +251,8 @@ For each data item the draft has:
 - **`mark`**: one of the [four marks](#reading-a-schemes-details). Where pages give the same value, it is one value with the evidence from each. Where they differ, both are kept and the mark is `unclear`. It is also `unclear` where one page gives a short value and another has a part about it for a person to read.
 - **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is `null` where it does not fit the API, and the mark is then `unclear`.
 - **`problems`**: why a value does not fit, in words that can be shown to the person.
-- **`correction`**: what a person has put instead. It is kept whenever the draft is built again.
+- **`answered`**: whether a person has answered it.
+- **`correction`**: the value the person gave. If `answered` is `true` and this is `null`, they left it blank on purpose.
 
 A value fits only where it is exactly what the API takes:
 
@@ -265,8 +267,24 @@ The draft also has:
 
 - **`parts`**: the parts of the pages to read, such as "Who can apply", with the data items each may help to decide.
 - **`suggestedId`**: an ID made from the provider and the name, such as `example-council-growth-grant`, at most 60 characters. A person checks that it is not taken.
-- **`missing`**: the data items the API requires that have no value and no correction yet.
+- **`missing`**: the data items the API requires that have no value yet, from a page or a person. One that a person has left blank is missing, whatever the pages say.
+- **`version`**: goes up with every change to the draft.
 - **`likelyMatches`**: schemes that may be the same, described below.
+
+### A person's answers
+
+A blank can mean two things: nobody has looked yet, or the scheme has no such limit. Publishing a scheme with no closing date says that it has no deadline, so the two must not be confused. So an answer is either a value or `null`, for a blank left on purpose, and a data item with no answer is left out:
+
+```sh
+curl --request PUT http://localhost:8081/v1/drafts/ID-OF-THE-DRAFT/answers \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --json '{"version": 3, "answers": {"type": "grant", "closesOn": null, "amount": {"min": 1000, "max": null}}}'
+```
+
+- In an amount, a `min` or `max` of `null` is no limit at that end. One that is left out has no answer yet.
+- Send every answer each time: they take the place of any earlier ones. They are kept whenever the draft is built again, such as when a page is added.
+- `version` is the one that came with the draft. If the draft has changed since, or has been approved or rejected, the answer is status 409, "Draft not changed", and nothing is saved.
+- An answer must be for a data item the API has, and of the kind it takes, such as a list or a whole number. An empty text or list is not taken, as a blank is always `null`. Otherwise the answer is status 400, "Answers not accepted". The API checks the rest of its rules when the scheme is published.
 
 ### Likely matches
 

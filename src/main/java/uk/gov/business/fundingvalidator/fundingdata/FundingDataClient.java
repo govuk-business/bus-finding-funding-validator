@@ -25,8 +25,9 @@ public class FundingDataClient implements FundingDataSource {
     private static final Duration CONNECTING = Duration.ofSeconds(10);
     private static final Duration ANSWERING = Duration.ofSeconds(20);
 
-    // The published list is read while a person waits for a draft, and the Funding admin waits 10 seconds. A slow
-    // API must leave the list out well before then, not lose the draft.
+    // For what is read while a person waits, as the Funding admin waits 10 seconds. A slow API must leave the published
+    // list out well before then, not lose the draft. An answer that cannot be saved must be refused before then, not
+    // saved after the person was told that it was not.
     static final Duration CONNECTING_WHILE_SOMEONE_WAITS = Duration.ofSeconds(2);
     static final Duration ANSWERING_WHILE_SOMEONE_WAITS = Duration.ofSeconds(4);
 
@@ -54,6 +55,15 @@ public class FundingDataClient implements FundingDataSource {
 
     @Override
     public FundingData read() {
+        return read(client);
+    }
+
+    @Override
+    public FundingData readWhileSomeoneWaits() {
+        return read(quickClient);
+    }
+
+    private FundingData read(RestClient client) {
         needsSettings();
         JsonNode specification = get(client, "/openapi.json", false);
         JsonNode lists = get(client, "/v1/lists", true);

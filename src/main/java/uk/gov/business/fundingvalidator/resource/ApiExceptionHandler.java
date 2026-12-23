@@ -18,8 +18,10 @@ import uk.gov.business.fundingvalidator.dto.Problem;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.service.AddressNotAcceptedException;
+import uk.gov.business.fundingvalidator.service.AnswersNotAcceptedException;
 import uk.gov.business.fundingvalidator.service.ApiException;
 import uk.gov.business.fundingvalidator.service.CheckNotFoundException;
+import uk.gov.business.fundingvalidator.service.DraftNotChangedException;
 import uk.gov.business.fundingvalidator.service.DraftNotFoundException;
 import uk.gov.business.fundingvalidator.service.PageNotAddedException;
 import uk.gov.business.fundingvalidator.service.PersonNotGivenException;
@@ -48,7 +50,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return switch (e) {
             case AddressNotAcceptedException _ ->
                 problem(HttpStatus.BAD_REQUEST, "Address not accepted", e.getMessage());
+            case AnswersNotAcceptedException _ ->
+                problem(HttpStatus.BAD_REQUEST, "Answers not accepted", e.getMessage());
             case CheckNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Check not found", e.getMessage());
+            case DraftNotChangedException _ -> problem(HttpStatus.CONFLICT, "Draft not changed", e.getMessage());
             case DraftNotFoundException _ -> problem(HttpStatus.NOT_FOUND, "Draft not found", e.getMessage());
             case PageNotAddedException _ -> problem(HttpStatus.CONFLICT, "Page not added", e.getMessage());
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
@@ -70,7 +75,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "Funding data not available",
-                "The funding data API could not be read, so no draft was built. Try again later");
+                "The funding data API could not be read, so nothing was changed. Try again later");
     }
 
     /**

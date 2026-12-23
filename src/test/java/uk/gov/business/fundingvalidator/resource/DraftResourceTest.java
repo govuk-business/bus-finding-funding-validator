@@ -8,7 +8,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +19,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -23,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.node.ObjectNode;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.CheckState;
@@ -32,6 +38,7 @@ import uk.gov.business.fundingvalidator.constants.MatchReason;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
 import uk.gov.business.fundingvalidator.dto.Draft;
+import uk.gov.business.fundingvalidator.dto.DraftAnswers;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
 import uk.gov.business.fundingvalidator.dto.LikelyMatches;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
@@ -92,6 +99,9 @@ class DraftResourceTest extends IntegrationTestBase {
     private StandInFundingData fundingData;
 
     @Autowired
+    private TransactionTemplate transaction;
+
+    @Autowired
     private JdbcClient jdbcClient;
 
     private StandInSite site;
@@ -128,6 +138,31 @@ class DraftResourceTest extends IntegrationTestBase {
         @Test
         void readingNeedsTokenWithTheReadRole() {
             assertSecured("/v1/drafts/" + UUID.randomUUID());
+        }
+
+        @Test
+        void answeringNeedsTheWriteRole() {
+            String path = "/v1/drafts/" + UUID.randomUUID() + "/answers";
+            var body = new DraftAnswers(0, Map.of());
+            expectProblem(
+                    webTestClient
+                            .put()
+                            .uri(path)
+                            .headers(setAuthorisation(Roles.READ))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .exchange(),
+                    403,
+                    "Not allowed");
+            expectProblem(
+                    webTestClient
+                            .put()
+                            .uri(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .bodyValue(body)
+                            .exchange(),
+                    401,
+                    "Token required");
         }
 
         @Test
@@ -424,6 +459,194 @@ class DraftResourceTest extends IntegrationTestBase {
             expectProblem(readAgain(Roles.WRITE), 503, "Funding data not available");
 
             assertThat(draft(draftId).builtAt()).isEqualTo(before.builtAt());
+        }
+    }
+
+    @Nested
+    class Answering {
+
+        @Test
+        void answersAreKeptWithTheDraftIncludingBlanksLeftOnPurpose() {
+            UUID draftId = draftFrom(PAGE);
+            var before = draft(draftId);
+
+            send(draftId, """
+                    {"version": %d, "answers": {"type": "grant", "closesOn": null, "sectors": ["creative"],
+                      "amount": {"min": 1000, "max": null}, "matchFundingRequired": false, "matchFundingPercent": 50}}""".formatted(before.version())).expectStatus().isNoContent();
+
+            var after = draft(draftId);
+            assertThat(after.version()).isGreaterThan(before.version());
+            assertThat(after.items().get("type").correction()).hasToString("\"grant\"");
+            assertThat(after.items().get("closesOn").answered()).isTrue();
+            assertThat(after.items().get("closesOn").correction()).isNull();
+            // No limit is not the same as no answer, so the null is kept.
+            var amount = after.items().get("amount").correction();
+            assertThat(amount.has("max")).isTrue();
+            assertThat(amount.get("max").isNull()).isTrue();
+            assertThat(after.items().get("areas").answered()).isFalse();
+            assertThat(after.missing()).doesNotContain("type").contains("summary");
+        }
+
+        @Test
+        void answersAreKeptWhenAPageIsAdded() {
+            UUID draftId = draftFrom(PAGE);
+            answer(draftId, "{\"closesOn\": null, \"type\": \"grant\"}")
+                    .expectStatus()
+                    .isNoContent();
+
+            askFor(OTHER_PAGE, draftId);
+            worker.run();
+
+            var after = draft(draftId);
+            assertThat(after.pages()).hasSize(2);
+            assertThat(after.items().get("closesOn").answered()).isTrue();
+            assertThat(after.items().get("closesOn").values()).hasSize(2);
+            assertThat(after.items().get("type").correction()).hasToString("\"grant\"");
+        }
+
+        @Test
+        void laterAnswersTakeThePlaceOfEarlierOnes() {
+            UUID draftId = draftFrom(PAGE);
+            answer(draftId, "{\"type\": \"grant\", \"fees\": null}")
+                    .expectStatus()
+                    .isNoContent();
+
+            answer(draftId, "{\"type\": \"loan\"}").expectStatus().isNoContent();
+
+            assertThat(draft(draftId).items().get("type").correction()).hasToString("\"loan\"");
+            assertThat(draft(draftId).items().get("fees").answered()).isFalse();
+        }
+
+        @Test
+        void answerIsKeptForADataItemAddedToTheApiSinceTheDraftWasBuilt() {
+            UUID draftId = draftFrom(PAGE);
+            fundingData.changeSpecification(specification -> {
+                ((ObjectNode) specification.at("/components/schemas/Scheme/properties"))
+                        .putObject("carbonReduction")
+                        .put("type", "boolean");
+                return specification;
+            });
+
+            answer(draftId, "{\"carbonReduction\": true}").expectStatus().isNoContent();
+
+            assertThat(draft(draftId).items().get("carbonReduction").correction())
+                    .hasToString("true");
+        }
+
+        // The draft is read before the other change is saved, and written after it.
+        @Test
+        void answersAreNotKeptIfTheDraftChangesWhileTheyAreBeingSaved() {
+            UUID draftId = draftFrom(PAGE);
+            String body = "{\"version\": %d, \"answers\": {\"type\": \"loan\"}}"
+                    .formatted(draft(draftId).version());
+
+            var answering = Objects.requireNonNull(transaction.execute(_ -> {
+                jdbcClient.sql("update drafts set version = version + 1").update();
+                var sent = CompletableFuture.supplyAsync(() -> send(draftId, body));
+                waitUntilHeldUp();
+                return sent;
+            }));
+
+            expectProblem(answering.join(), 409, "Draft not changed");
+            assertThat(draft(draftId).items().get("type").answered()).isFalse();
+        }
+
+        // Until another transaction is waiting for this one.
+        private void waitUntilHeldUp() {
+            long giveUpAt = System.nanoTime() + Duration.ofSeconds(4).toNanos();
+            while (jdbcClient
+                            .sql("select count(*) from pg_locks where not granted")
+                            .query(Long.class)
+                            .single()
+                    == 0) {
+                assertThat(System.nanoTime()).as("Nothing was held up").isLessThan(giveUpAt);
+                Thread.onSpinWait();
+            }
+        }
+
+        @Test
+        void answersForAnEarlierVersionAreNotKept() {
+            UUID draftId = draftFrom(PAGE);
+            int version = draft(draftId).version();
+            answer(draftId, "{\"type\": \"grant\"}").expectStatus().isNoContent();
+
+            expectProblem(
+                    send(draftId, "{\"version\": %d, \"answers\": {\"type\": \"loan\"}}".formatted(version)),
+                    409,
+                    "Draft not changed");
+            assertThat(draft(draftId).items().get("type").correction()).hasToString("\"grant\"");
+        }
+
+        @Test
+        void decidedDraftTakesNoAnswers() {
+            UUID draftId = draftFrom(PAGE);
+            setState(draftId, DraftState.REJECTED);
+
+            expectProblem(answer(draftId, "{\"type\": \"loan\"}"), 409, "Draft not changed");
+        }
+
+        @ParameterizedTest
+        @ValueSource(
+                strings = {
+                    "{\"colour\": \"red\"}",
+                    "{\"closesOn\": 2027}",
+                    "{\"sectors\": \"creative\"}",
+                    "{\"amount\": 1000}",
+                    "{\"matchFundingPercent\": 12.5}",
+                    "{\"matchFundingRequired\": \"yes\"}",
+                    "{\"name\": \" \"}",
+                    "{\"sectors\": []}",
+                    "{\"areas\": {}}",
+                    "{\"amount\": {\"min\": \"1000\"}}"
+                })
+        void answerThatIsNotADataItemOrNotOfItsKindIsNotKept(String answers) {
+            UUID draftId = draftFrom(PAGE);
+            var before = draft(draftId);
+
+            expectProblem(answer(draftId, answers), 400, "Answers not accepted");
+            assertThat(draft(draftId).version()).isEqualTo(before.version());
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"{\"answers\": {}}", "{\"version\": 1}", "{\"version\": 1, \"answers\": null}"})
+        void versionAndAnswersMustBothBeSent(String body) {
+            expectProblem(send(draftFrom(PAGE), body), 400, "Bad request");
+        }
+
+        @Test
+        void draftThatDoesNotExistIsNotFound() {
+            expectProblem(send(UUID.randomUUID(), "{\"version\": 1, \"answers\": {}}"), 404, "Draft not found");
+        }
+
+        @Test
+        void nothingIsKeptWhenTheFundingDataApiCannotBeRead() {
+            UUID draftId = draftFrom(PAGE);
+            int version = draft(draftId).version();
+            fundingData.fail(new FundingDataNotAvailableException("Down"));
+
+            expectProblem(
+                    send(draftId, "{\"version\": %d, \"answers\": {\"type\": \"loan\"}}".formatted(version)),
+                    503,
+                    "Funding data not available");
+            assertThat(draft(draftId).items().get("type").answered()).isFalse();
+        }
+
+        // Sends the answers for the draft as it is now.
+        private WebTestClient.ResponseSpec answer(UUID draftId, String answers) {
+            return send(
+                    draftId,
+                    "{\"version\": %d, \"answers\": %s}"
+                            .formatted(draft(draftId).version(), answers));
+        }
+
+        private WebTestClient.ResponseSpec send(UUID draftId, String body) {
+            return webTestClient
+                    .put()
+                    .uri("/v1/drafts/" + draftId + "/answers")
+                    .headers(setAuthorisation(Roles.WRITE))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(body)
+                    .exchange();
         }
     }
 

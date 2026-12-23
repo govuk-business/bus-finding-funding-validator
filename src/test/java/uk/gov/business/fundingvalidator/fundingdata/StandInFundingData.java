@@ -75,6 +75,11 @@ public final class StandInFundingData implements FundingDataSource {
         return new FundingData(SchemeFormat.of(change.apply((ObjectNode) specification())), AreaList.of(lists()));
     }
 
+    @Override
+    public FundingData readWhileSomeoneWaits() {
+        return read();
+    }
+
     private static JsonNode resource(String name) {
         try (InputStream in = StandInFundingData.class.getResourceAsStream("/funding-data/" + name)) {
             if (in == null) {

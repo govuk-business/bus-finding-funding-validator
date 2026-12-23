@@ -16,6 +16,11 @@ public record Draft(
         @Schema(requiredMode = REQUIRED) UUID id,
 
         @Schema(
+                description = "Goes up with every change to the draft. Send it back with a person's answers.",
+                requiredMode = REQUIRED)
+        int version,
+
+        @Schema(
                 description = "`waiting-for-review`: pages can be added, and it is built again when they are read "
                         + "again. `approved` and `rejected` are final.",
                 requiredMode = REQUIRED)

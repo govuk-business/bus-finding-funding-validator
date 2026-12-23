@@ -30,7 +30,7 @@ import uk.gov.business.fundingvalidator.reading.Value;
 
 /**
  * Builds a draft from what was read on each of its pages. It is built again from the start whenever a page is added or
- * the pages are read again, and keeps only what a person has corrected.
+ * the pages are read again, and keeps only what a person has answered.
  */
 public final class DraftBuilder {
 
@@ -46,25 +46,24 @@ public final class DraftBuilder {
 
     /**
      * @param pages in the order they were added to the draft
-     * @param before the draft as it was, for what a person has corrected. Null for a new draft
+     * @param answers what a person has answered, under each data item's name in the API. A node that holds null leaves
+     *     it blank on purpose
      */
-    public static DraftContent build(FundingData data, List<Page> pages, @Nullable DraftContent before) {
+    public static DraftContent build(FundingData data, List<Page> pages, Map<String, JsonNode> answers) {
         var items = new LinkedHashMap<String, Item>();
         for (Property property : data.format().properties().values()) {
-            JsonNode correction = before == null || !before.items().containsKey(property.name())
-                    ? null
-                    : before.items().get(property.name()).correction();
             Optional<DataItem> item = DataItem.named(property.name());
             Item built;
             if (item.isEmpty()) {
                 // No reading rule deals with it yet.
-                built = new Item(Mark.FOR_PERSON_TO_DECIDE, List.of(), List.of(), null);
+                built = new Item(Mark.FOR_PERSON_TO_DECIDE, List.of(), List.of());
             } else if (item.get().needsJudgement()) {
-                built = new Item(Mark.FOR_PERSON_TO_DECIDE, siteWords(item.get(), pages), List.of(), null);
+                built = new Item(Mark.FOR_PERSON_TO_DECIDE, siteWords(item.get(), pages), List.of());
             } else {
                 built = weighUp(item.get(), property, data, pages);
             }
-            items.put(property.name(), new Item(built.mark(), built.values(), built.problems(), correction));
+            JsonNode answer = answers.get(property.name());
+            items.put(property.name(), answer == null ? built : built.answeredWith(answer));
         }
         checkDetailsAreForType(data, items);
         return new DraftContent(items, parts(data, pages), suggestedId(data, items), missing(data, items));
@@ -92,7 +91,7 @@ public final class DraftBuilder {
             }
         }
         if (groups.isEmpty()) {
-            return new Item(forPerson ? Mark.FOR_PERSON_TO_DECIDE : Mark.PAGE_DOES_NOT_SAY, List.of(), List.of(), null);
+            return new Item(forPerson ? Mark.FOR_PERSON_TO_DECIDE : Mark.PAGE_DOES_NOT_SAY, List.of(), List.of());
         }
         var values = new ArrayList<FoundValue>();
         var problems = new ArrayList<String>();
@@ -108,7 +107,7 @@ public final class DraftBuilder {
                 && values.size() == 1
                 && values.getFirst().value() != null
                 && problems.isEmpty();
-        return new Item(clear ? Mark.CLEAR : Mark.UNCLEAR, List.copyOf(values), List.copyOf(problems), null);
+        return new Item(clear ? Mark.CLEAR : Mark.UNCLEAR, List.copyOf(values), List.copyOf(problems));
     }
 
     private record Matched(
@@ -193,11 +192,16 @@ public final class DraftBuilder {
     // A detail such as an interest rate cannot be published for a type of funding it is not for.
     private static void checkDetailsAreForType(FundingData data, Map<String, Item> items) {
         Item type = items.get("type");
-        if (type == null || type.mark() != Mark.CLEAR) {
+        if (type == null || (!type.answered() && type.mark() != Mark.CLEAR)) {
             return;
         }
-        JsonNode value = type.values().getFirst().value();
-        String code = value == null ? "" : value.asString();
+        // What a person says the type is comes before what was read.
+        JsonNode value =
+                type.answered() ? type.correction() : type.values().getFirst().value();
+        String code = value == null ? "" : value.asString("");
+        if (code.isEmpty()) {
+            return;
+        }
         for (Property property : data.format().properties().values()) {
             Item item = items.get(property.name());
             if (property.forType() != null
@@ -208,7 +212,9 @@ public final class DraftBuilder {
                 problems.add(
                         "It is only for a scheme of type %s, and this one is %s".formatted(property.forType(), code));
                 Mark mark = item.mark() == Mark.CLEAR ? Mark.UNCLEAR : item.mark();
-                items.put(property.name(), new Item(mark, item.values(), List.copyOf(problems), item.correction()));
+                items.put(
+                        property.name(),
+                        new Item(mark, item.values(), List.copyOf(problems), item.correction(), item.answered()));
             }
         }
     }
@@ -244,8 +250,9 @@ public final class DraftBuilder {
                 .filter(name -> {
                     Item item = items.get(name);
                     return item == null
-                            || (item.correction() == null
-                                    && item.values().stream().allMatch(value -> value.value() == null));
+                            || (item.answered()
+                                    ? item.correction() == null
+                                    : item.values().stream().allMatch(value -> value.value() == null));
                 })
                 .toList();
     }
@@ -269,9 +276,9 @@ public final class DraftBuilder {
         if (item == null) {
             return null;
         }
-        JsonNode corrected = item.correction();
-        if (corrected != null && corrected.isString()) {
-            return corrected.asString();
+        if (item.answered()) {
+            JsonNode corrected = item.correction();
+            return corrected != null && corrected.isString() ? corrected.asString() : null;
         }
         return item.values().stream()
                 .map(FoundValue::value)

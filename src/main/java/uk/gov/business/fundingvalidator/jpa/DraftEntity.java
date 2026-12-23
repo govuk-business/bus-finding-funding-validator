@@ -52,6 +52,11 @@ public class DraftEntity {
         return id;
     }
 
+    /** Goes up with every change. Null until it is saved. */
+    public @Nullable Integer getVersion() {
+        return version;
+    }
+
     public DraftState getState() {
         return DraftState.of(state);
     }
