@@ -95,7 +95,7 @@ The validator on Heroku accepts tokens signed with one key, which can carry the 
 
 | Fingerprint | Added |
 | ----------- | ----- |
-| To be added when the key is made | |
+| `66691b73dbb1bf53` | 23 December 2026 |
 
 To see the fingerprint it has now: `heroku config:get TOKEN_WRITE_KEYS -a bus-find-funding-validator`.
 
