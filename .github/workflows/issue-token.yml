@@ -1,0 +1,48 @@
+name: Issue the Funding admin's token
+
+# Issues the Funding admin's token for the validator and puts it straight
+# into the Funding admin's Heroku settings. Nobody sees the token, or the
+# private key it is signed with: the key is a secret of the "write-tokens"
+# environment, and GitHub does not show a secret to anyone once it is stored.
+# See "Issue the Funding admin's token on Heroku" in README.md.
+#
+# It is started by hand, from the Actions tab. The token can ask for checks
+# and record decisions, so a second person must approve each run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: How many days the token lasts, from 1 to 366
+        required: true
+        default: "90"
+
+permissions:
+  contents: read
+
+jobs:
+  issue:
+    name: Issue a token for the Funding admin
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: write-tokens
+    # One at a time, so that two runs cannot leave the Funding admin with the
+    # older of two tokens.
+    concurrency:
+      group: issue-token
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What was typed into the form is passed as a setting, not written into
+      # the command, so none of it can be run as a command.
+      - run: scripts/install-token.sh
+        env:
+          DAYS: ${{ inputs.days }}
+          TOKEN_PRIVATE_KEY: ${{ secrets.TOKEN_PRIVATE_KEY }}
+          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+          FUNDING_VALIDATOR_URL: ${{ vars.FUNDING_VALIDATOR_URL }}
+          FUNDING_ADMIN_APP: ${{ vars.FUNDING_ADMIN_APP }}

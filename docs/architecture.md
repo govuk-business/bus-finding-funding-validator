@@ -32,7 +32,7 @@ Two rules follow from the design:
 | Fetching pages | Apache HttpClient, with jsoup to read the markup and crawler-commons to read a site's rules |
 | Specification | OpenAPI 3.1, produced from the code |
 | Tests | JUnit, against a real Postgres database started by Testcontainers |
-| Hosting | None yet. Container images are built and checked by GitHub Actions |
+| Hosting | Heroku, for trying it out, as container images that GitHub Actions builds, checks and deploys. See the [README](../README.md#deploy-to-heroku) |
 
 ## How a request passes through
 
