@@ -16,6 +16,12 @@ public interface DraftRepository extends JpaRepository<DraftEntity, UUID> {
     /** The drafts in any of these states, oldest first. */
     List<DraftEntity> findByStateInOrderByCreatedAtAscIdAsc(Collection<String> states);
 
+    /** Where each of these drafts has got to, without reading the drafts themselves. */
+    @Query("""
+            select new uk.gov.business.fundingvalidator.jpa.repository.StateOfDraft(d.id, d.state)
+            from DraftEntity d where d.id in :draftIds""")
+    List<StateOfDraft> findStates(Collection<UUID> draftIds);
+
     /** Whether a draft has been approved with this scheme ID. */
     boolean existsBySchemeId(String schemeId);
 }

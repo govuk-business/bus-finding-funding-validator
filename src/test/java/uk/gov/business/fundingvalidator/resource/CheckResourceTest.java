@@ -252,6 +252,10 @@ class CheckResourceTest extends IntegrationTestBase {
                     .jsonPath("reason")
                     .doesNotExist()
                     .jsonPath("finishedAt")
+                    .doesNotExist()
+                    .jsonPath("draftId")
+                    .doesNotExist()
+                    .jsonPath("draftState")
                     .doesNotExist();
         }
 

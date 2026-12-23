@@ -37,6 +37,7 @@ import uk.gov.business.fundingvalidator.constants.Mark;
 import uk.gov.business.fundingvalidator.constants.MatchReason;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
+import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftAnswers;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
@@ -1133,6 +1134,76 @@ class DraftResourceTest extends IntegrationTestBase {
             reject(draftFrom(PAGE), "It is for lenders").expectStatus().isNoContent();
 
             assertThat(draft(draftFrom(OTHER_PAGE)).rejectedBefore()).isEmpty();
+        }
+
+        @Test
+        void checksSayWhatWasDecidedAboutTheirDraft() {
+            UUID rejected = draftFrom(PAGE);
+            ask(OTHER_PAGE, rejected).expectStatus().isAccepted();
+            worker.run();
+            reject(rejected, "It is for lenders").expectStatus().isNoContent();
+            UUID approved = draftFrom(PAGE);
+            approve(approved, "growth-grant").expectStatus().isOk();
+
+            assertThat(checks())
+                    .extracting(Check::state, Check::draftId, Check::draftState)
+                    .containsExactly(
+                            tuple(CheckState.READY_FOR_REVIEW, approved, DraftState.BEING_PUBLISHED),
+                            tuple(CheckState.READY_FOR_REVIEW, rejected, DraftState.REJECTED),
+                            tuple(CheckState.READY_FOR_REVIEW, rejected, DraftState.REJECTED));
+
+            say(approved, "published").expectStatus().isNoContent();
+            UUID waiting = draftFrom(OTHER_PAGE);
+            askFor(PAGE, null);
+
+            assertThat(checks())
+                    .extracting(Check::draftState)
+                    .containsExactly(
+                            null,
+                            DraftState.WAITING_FOR_REVIEW,
+                            DraftState.APPROVED,
+                            DraftState.REJECTED,
+                            DraftState.REJECTED);
+            var one = checks().get(1);
+            assertThat(one.draftId()).isEqualTo(waiting);
+            assertThat(read(one)).isEqualTo(one);
+        }
+
+        @Test
+        void pageAddedToADraftSaysThatTheDraftIsWaiting() {
+            UUID draftId = draftFrom(PAGE);
+
+            // A new page, the same page again while it waits, and a page the draft already has
+            for (String page : List.of(OTHER_PAGE, OTHER_PAGE, PAGE)) {
+                ask(page, draftId)
+                        .expectStatus()
+                        .is2xxSuccessful()
+                        .expectBody()
+                        .jsonPath("draftId")
+                        .isEqualTo(draftId.toString())
+                        .jsonPath("draftState")
+                        .isEqualTo("waiting-for-review");
+            }
+
+            assertThat(checks())
+                    .extracting(Check::state, Check::draftState)
+                    .containsExactly(
+                            tuple(CheckState.WAITING, DraftState.WAITING_FOR_REVIEW),
+                            tuple(CheckState.READY_FOR_REVIEW, DraftState.WAITING_FOR_REVIEW));
+        }
+
+        private List<Check> checks() {
+            return Objects.requireNonNull(webTestClient
+                            .get()
+                            .uri("/v1/checks")
+                            .headers(setAuthorisation(Roles.READ))
+                            .exchange()
+                            .expectStatus()
+                            .isOk()
+                            .expectBody(CheckList.class)
+                            .returnResult()
+                            .getResponseBody())
+                    .checks();
         }
 
         private WebTestClient.ResponseSpec approve(UUID draftId, String schemeId) {
