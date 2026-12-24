@@ -2,6 +2,7 @@ package uk.gov.business.fundingvalidator.dto;
 
 import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +38,9 @@ public record Draft(
 
         @Schema(
                 description = "Every data item the funding data API has for a scheme, under its name in the API. "
-                        + "`mark` is `clear`, `unclear`, `page-does-not-say` or `for-person-to-decide`.",
+                        + "`mark` is `clear`, `unclear`, `page-does-not-say` or `for-person-to-decide`. A value "
+                        + "whose evidence has `readBy` of `ai` was suggested by the AI reader. It is never the "
+                        + "value of a data item that is clear, and a person must answer for it.",
                 requiredMode = REQUIRED)
         Map<String, DraftContent.Item> items,
 
@@ -54,6 +57,13 @@ public record Draft(
                 requiredMode = REQUIRED)
         List<String> missing,
 
+        @Schema(
+                description = "What came of the AI reader reading each page, in the order the pages were added. "
+                        + "It is left out unless the AI reader was asked to read a page of the draft, so it is never "
+                        + "there while the AI reader is switched off.")
+        @JsonInclude(JsonInclude.Include.NON_EMPTY)
+        List<DraftContent.AiReading> aiReadings,
+
         @Schema(description = "Schemes that may be the same, for a person to check. Null once a person has decided.")
         @Nullable LikelyMatches likelyMatches,
 
@@ -63,6 +73,11 @@ public record Draft(
         @Nullable List<RejectedBefore> rejectedBefore,
 
         @Schema(description = "What a person decided. Null while the draft is waiting for review.") @Nullable Decision decision) {
+
+    public Draft {
+        // It is left out of what is sent when there are none.
+        aiReadings = aiReadings == null ? List.of() : aiReadings;
+    }
 
     /**
      * @param schemeId only if it was approved

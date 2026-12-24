@@ -14,7 +14,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Stands in for the funding data API in the tests, with its real specification and list of areas, taken from the API.
+ * Stands in for the funding data API in the tests, with its real specification and lists of areas and sectors, taken from
+ * the API.
  * A test can change the specification, publish schemes, or make the API unavailable.
  */
 public final class StandInFundingData implements FundingDataSource {
@@ -35,7 +36,7 @@ public final class StandInFundingData implements FundingDataSource {
 
     /** The data as the API gives it. */
     public static FundingData real() {
-        return new FundingData(SchemeFormat.of(specification()), AreaList.of(lists()));
+        return new FundingData(SchemeFormat.of(specification()), AreaList.of(lists()), Sector.listOf(lists()));
     }
 
     /** Changes the specification each time it is read, until {@link #reset()}. */
@@ -72,7 +73,10 @@ public final class StandInFundingData implements FundingDataSource {
         if (failure != null) {
             throw failure;
         }
-        return new FundingData(SchemeFormat.of(change.apply((ObjectNode) specification())), AreaList.of(lists()));
+        return new FundingData(
+                SchemeFormat.of(change.apply((ObjectNode) specification())),
+                AreaList.of(lists()),
+                Sector.listOf(lists()));
     }
 
     @Override

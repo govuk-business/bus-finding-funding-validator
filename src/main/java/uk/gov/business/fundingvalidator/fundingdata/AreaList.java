@@ -65,9 +65,13 @@ public final class AreaList {
     /**
      * The areas these words name, in the form a scheme gives them. Only where every one of them is the name of an area
      * on the list, written in full. "North East and North West" and "Redcar and Cleveland" are both read, as the second
-     * is the name of one area.
+     * is the name of one area. So is "Bournemouth, Christchurch and Poole".
      */
     public Optional<ObjectNode> match(String words) {
+        Area all = byName.get(key(words));
+        if (all != null) {
+            return Optional.of(asScheme(List.of(all)));
+        }
         var areas = new ArrayList<Area>();
         for (String part : words.split(",")) {
             String name = part.strip().replaceFirst("(?i)^and\\s+", "");

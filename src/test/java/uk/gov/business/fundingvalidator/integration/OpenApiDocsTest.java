@@ -54,7 +54,18 @@ class OpenApiDocsTest extends IntegrationTestBase {
                                 + "\"validator-failed\"")
                 .contains("\"waiting-for-review\",\"being-published\",\"approved\",\"rejected\"")
                 .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"")
-                .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"");
+                .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"")
+                // What the AI reader says of a page, and of a data item on it.
+                .contains("\"read\",\"failed\"")
+                .contains("\"one-scheme\",\"several-schemes\",\"not-funding\"")
+                .contains("\"given\",\"no-limit\",\"not-said\"");
+        // It is left out of a draft unless the AI reader was asked to read one of its pages.
+        assertThat(spec.at("/components/schemas/Draft/properties/aiReadings/type")
+                        .asString())
+                .isEqualTo("array");
+        assertThat(spec.at("/components/schemas/Draft/required").valueStream().map(JsonNode::asString))
+                .contains("items", "missing")
+                .doesNotContain("aiReadings");
         assertThat(spec.at("/components/schemas/Check/required").valueStream().map(JsonNode::asString))
                 .containsExactlyInAnyOrder("id", "address", "state", "requestedBy", "requestedAt");
         assertThat(spec.at("/components/schemas/Check/properties/draftState/enum")

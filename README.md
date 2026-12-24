@@ -34,11 +34,12 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, building drafts, recording decisions, and removing old copies |
+| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, asking the AI reader about a page and keeping its reply, building drafts, recording decisions, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
 | `src/main/java/.../reading` | Picks out a scheme's details from the copy of a page, by code |
+| `src/main/java/.../aireading` | The [AI reader](#the-ai-reader): a second reader that suggests values for a person to check, the set format of its reply, and the checks that code makes on every reply. It is switched off unless a setting says otherwise |
 | `src/main/java/.../draft` | Puts what was read from a draft's pages into the funding data API's format, and weighs it up |
-| `src/main/java/.../fundingdata` | Reads the funding data API's specification and list of areas, which a draft is checked against |
+| `src/main/java/.../fundingdata` | Reads the funding data API's specification and its lists of areas and sectors, which a draft is checked against |
 | `src/main/java/.../jpa` | The classes that map the database's tables, and in `jpa/repository` those that read and write them |
 | `src/main/java/.../dto` | The published format of requests and responses |
 | `src/main/java/.../constants` | Fixed lists, and the role names |
@@ -70,6 +71,8 @@ It is set up to run beside the other services on one laptop:
 | Funding data API | 8080 | 5433 |
 | Funding validator | 8081 | 5434 |
 | Find funding or the Funding admin | 3000, or another set with `PORT` | None |
+
+To see what the [AI reader](#the-ai-reader) adds to a draft, start the validator with `AI_READER=made-up`. It calls nothing.
 
 To build drafts, run the funding data API too, and start the validator with `FUNDING_DATA_API_ADDRESS=http://localhost:8080` and `FUNDING_DATA_API_TOKEN` set to a token from the API's own `scripts/local-token.sh`, which has its read role. Without them, each check ends with `funding-data-not-set-up`.
 
@@ -241,6 +244,58 @@ To add a site:
 
 If the site's layout changes, its rules find nothing and the general rules still read the page. Nothing fails, so look out for a site whose pages suddenly give fewer values.
 
+## The AI reader
+
+A second reader, beside the code. It reads the words of one page that the validator already holds, and suggests values for a person to check. It fetches nothing, follows no links and decides nothing. The work is planned in [FF-228](https://gov-uk.atlassian.net/browse/FF-228).
+
+It is switched off unless `AI_READER` says otherwise. There are three readers behind one interface, `aireading/AiReader`:
+
+| `AI_READER` | Reader | What it does |
+| ----------- | ------ | ------------ |
+| `off`, or not set | `SwitchedOffAiReader` | Nothing is sent, nothing is saved, and nothing saved earlier is used. A draft is exactly as it was before there was an AI reader |
+| `made-up` | `MadeUpAiReader` | Calls nothing. It reads with a few fixed rules, for tests and for trying the validator on a developer's computer. What it suggests is often wrong, and it is recorded as the model `made-up` |
+| Not built yet | The reader that asks an AI model | [FF-289](https://gov-uk.atlassian.net/browse/FF-289) |
+
+**What it is given.** The words of the page as code reads them (`reading/PageText`), so not its menus or its footer, and the funding data API's list of sectors. The list of areas is not sent, as code matches the names of places.
+
+**What it replies.** A set format, `aireading/AiReply`, with one part for each data item it reads and nothing else: no comment, no explanation and no score.
+
+| Part | What it holds |
+| ---- | ------------- |
+| Kind of page | `one-scheme`, `several-schemes` or `not-funding`, with the words that show it. Only a page about one scheme gives values |
+| Amount | `given` or `not-said`. The least and the most in pounds, and the sentence that gives them |
+| Areas | `given`, `no-limit` for the whole of the UK, or `not-said`. Each place as the page writes it, with its sentence |
+| Sectors | `given`, `no-limit` for a scheme open to all, or `not-said`. Each sector's code from the API's list, with its sentence |
+
+**What code checks.** Nothing in a reply is used as it stands. `aireading/AiReplyCheck` checks every part against the page:
+
+- Every value needs its sentence, of 500 characters at most, and the sentence must be on the page. The kinds of space, quotation mark and hyphen are ignored in the comparison, and nothing else is. A value whose words are not on the page is left out and counted.
+- The sentence must start and end with whole words of the page. Part of a word or a number can say something else: "Grants of £50" is not in "Grants of £50,000", nor "Up to £5" in "Up to £5 million". Punctuation alone is not a sentence.
+- Every figure of an amount must be in its sentence, as an amount in pounds. A number with no pound sign counts only as the other end of a range, so not the year in "£25,000 to 2027" or the share in "£10,000 and 50% of the cost". If a figure is not there, the sentence is kept with no figure, so a person still sees where the page talks about money.
+- The name of a place must be in its sentence, as whole words: "Bury" is not in "Shrewsbury". It is then matched to the API's list of areas as a name read by code is. One that does not match is kept as words.
+- A sector must be on the API's list. One that is not is left out and counted.
+- "No limit" stands only with the sentence that says so. Without it, the draft has `not-said`. The two are never the same, as a blank has a meaning in the API.
+
+**How it joins what code read.** `draft/DraftBuilder` puts what stands beside what code read, and never in its place:
+
+| Code found | The draft has |
+| ---------- | ------------- |
+| A clear value | The clear value, as before. The suggestion stays with the saved reply, for measuring, and is not in the draft |
+| Something unclear | Both, with the suggestion after what code read. Still `unclear` |
+| Nothing | The suggestion, and the mark `unclear` |
+| A data item that needs judgement, such as sectors | The suggestions after the site's own words. Still `for-person-to-decide` |
+
+A value read by AI is never `clear`. Its evidence has `readBy` of `ai`, where what code read has `code`. The Funding admin never fills in a value that is not clear, so a person answers for each one. A suggestion is not a value the scheme has, so a data item the API requires is still in `missing` until a person answers.
+
+**What is kept.** Each reply is saved in `ai_readings` with the copy it was read from: the reply as it was given, the model's name, the version of the instructions, the time taken, and the size of the request and of the reply.
+
+- The reader is asked once for each copy, when the page is checked. Building a draft again uses the saved reply, checked again against the copy, and asks the reader nothing. A page with no words of its own is not sent.
+- If the reader fails, the check goes on. The draft is built from what code read, and says that the AI reading did not happen.
+- Switching the reader off stops pages being sent, and takes what it suggested out of each draft the next time the draft is built. `POST /v1/drafts/read-again` does that for every draft that is waiting for review. What was saved is kept, so switching the reader back on brings the suggestions back and asks it nothing.
+- When the copy of a page is removed, the reply is removed with it, as it has sentences of the page in it. The rest of the record is kept.
+
+To read one more data item, add a part to `AiReply`, its check to `AiReplyCheck` and its line to `DraftBuilder`, each by name and with tests.
+
 ## Drafts
 
 A draft is one scheme, built from up to 10 pages that were read, in the format the funding data API takes. A person checks it, corrects it, and approves or rejects it in the Funding admin.
@@ -254,7 +309,7 @@ A draft is one scheme, built from up to 10 pages that were read, in the format t
 | `POST /v1/drafts/{id}/reject` | `FUNDING_VALIDATOR__RW` | Records that a person has rejected the draft, and why |
 | `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
 
-Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and list of areas, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
+Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and its lists of areas and sectors, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
 
 | Draft state | What it means |
 | ----------- | ------------- |
@@ -266,7 +321,7 @@ Each time a page is added, the draft is built again from all of its pages. The v
 For each data item the draft has:
 
 - **`mark`**: one of the [four marks](#reading-a-schemes-details). Where pages give the same value, it is one value with the evidence from each. Where they differ, both are kept and the mark is `unclear`. It is also `unclear` where one page gives a short value and another has a part about it for a person to read.
-- **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is `null` where it does not fit the API, and the mark is then `unclear`.
+- **`values`**: each with `value`, in the API's format, `asRead`, the site's own words, and `evidence`. `value` is `null` where it does not fit the API, and the mark is then `unclear`. What the [AI reader](#the-ai-reader) suggests comes after what code read, with `readBy` of `ai` in its evidence. Each place and each sector it suggests is a value of its own, and a sector is a list of one code.
 - **`problems`**: why a value does not fit, in words that can be shown to the person.
 - **`answered`**: whether a person has answered it.
 - **`correction`**: the value the person gave. If `answered` is `true` and this is `null`, they left it blank on purpose.
@@ -284,7 +339,8 @@ The draft also has:
 
 - **`parts`**: the parts of the pages to read, such as "Who can apply", with the data items each may help to decide.
 - **`suggestedId`**: an ID made from the provider and the name, such as `example-council-growth-grant`, at most 60 characters. A person checks that it is not taken.
-- **`missing`**: the data items the API requires that have no value yet, from a page or a person. One that a person has left blank is missing, whatever the pages say.
+- **`missing`**: the data items the API requires that have no value yet, from a page or a person. One that a person has left blank is missing, whatever the pages say. So is one that has only what the AI reader suggests.
+- **`aiReadings`**: what came of the [AI reader](#the-ai-reader) reading each page. It has the `outcome`, which is `read` or `failed`, when it was asked and the model. For a page that was read it has the kind of page (`pageKind`), and for the amount, the areas and the sectors whether the page gives it, says there is no limit, or does not say (`said`, with the sentence in `words` where there is no limit). `notOnPage` counts the times the reader gave words that are not on the page, and `notOnList` the sectors it gave that are not on the API's list. Each of those was left out. It is left out altogether while the AI reader is switched off, and for a draft with no page that the reader was asked to read.
 - **`version`**: goes up with every change to the draft.
 - **`likelyMatches`**: schemes that may be the same, described below.
 - **`rejectedBefore`**: earlier drafts read from one of the same pages that were rejected, with who, when and why. The latest is first, and there are at most 10.
@@ -372,7 +428,8 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
-| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day |
+| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
+| `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. The validator does not start with any other value. Leave it unset on Heroku, as what the made-up reader suggests does not come from a model |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
@@ -417,6 +474,7 @@ The validator has a database of its own, which no other service reads or writes.
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
 | `drafts` | Each draft, what was built from its pages, as JSON, and what a person decided. A check's `draft_id` says which draft its page is in |
+| `ai_readings` | What came of asking the AI reader to read the copy of a page, with its reply. There are none while the AI reader is switched off |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 

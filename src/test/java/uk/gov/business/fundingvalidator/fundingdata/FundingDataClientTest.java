@@ -70,6 +70,7 @@ class FundingDataClientTest {
 
         assertThat(data.format().properties()).containsKeys("id", "areas", "interestRate");
         assertThat(data.areas().match("North East")).isPresent();
+        assertThat(data.sectors()).hasSize(30).contains(new Sector("manufacturing", "Manufacturing"));
         assertThat(tokensSent)
                 .containsExactlyInAnyOrderEntriesOf(Map.of("/openapi.json", "none", "/v1/lists", "Bearer " + TOKEN));
     }

@@ -32,6 +32,11 @@ funding-validator:
     # A token with the role that reads, and no other.
     address: ${FUNDING_DATA_API_ADDRESS:}
     token: ${FUNDING_DATA_API_TOKEN:}
+  ai-reader:
+    # Whether an AI reader reads each page as well as code, and suggests values for a person to check: "off" or
+    # "made-up". The made-up reader calls nothing, and is for trying the validator on a developer's computer. The
+    # reader that asks a model is not built yet.
+    kind: ${AI_READER:off}
   checks:
     # How long after the validator starts it first looks for a check to do, and how long after each one ends.
     first-looked-for-after: 5s

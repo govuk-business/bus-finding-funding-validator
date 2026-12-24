@@ -2,6 +2,8 @@ package uk.gov.business.fundingvalidator.reading;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Arrays;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -68,5 +70,73 @@ class AmountsTest {
     @CsvSource({"MIN, Up to £500", "MAX, From £500", "MAX, £500 to £900"})
     void amountThatDoesNotFitItsLabelIsNotRead(End end, String words) {
         assertThat(Amounts.read(words, end)).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    Grants of £5,000 to £25,000 are available.      | 5000, 25000
+                    Between £5,000 and £25,000                      | 5000, 25000
+                    Up to 50% of costs, to a maximum of £10,000.    | 10000
+                    Loans of £25k, or £1.5m for larger firms        | 25000, 1500000
+                    The fund is worth £3 million in total.          | 3000000
+                    From £1 to £5 million                           | 1, 5000000, 1000000
+                    £500-900 a month                                | 500, 900
+                    It costs £4.50 to apply, and pays £2,000.       | 2000
+                    Awards of £5000,000 or £1.555                   | ''
+                    Half of the 200 firms got 5,000 pounds          | ''
+                    Grants of £5,000 to 25,000                      | 5000, 25000
+                    Between £500 and 900                            | 500, 900
+                    From £1 to 5 million                            | 1, 5000000, 1000000
+                    Awards of £500 and £900                         | 500, 900
+                    Between £1 and £5 million                       | 1, 5000000, 1000000
+                    """)
+    void everyAmountInPoundsThatWordsGiveIsFound(String words, String pounds) {
+        var expected = pounds.isEmpty()
+                ? List.<Long>of()
+                : Arrays.stream(pounds.split(", ")).map(Long::valueOf).toList();
+
+        assertThat(Amounts.poundsIn(words)).containsExactlyElementsOf(expected);
+    }
+
+    // A number with no pound sign is an amount only as the other end of a range, and a scale is not carried back to an
+    // amount that is surely in pounds.
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    Grants of £500,000 to £2 million                | 500000, 2000000
+                    Grants of £10,000 to £100k                      | 10000, 100000
+                    Grants of £10,000 and 50% match funding         | 10000
+                    Grants of £10,000 - 50% of project costs        | 10000
+                    Grants of £10,000 to 50 % of the cost           | 10000
+                    Grants of £5,000 and 12 hours of advice         | 5000
+                    Loans of £25,000 to 500 businesses              | 25000
+                    Grants of £25,000 to 2027                       | 25000
+                    £3 million and 40 new jobs                      | 3000000
+                    Grants of £500 to £2 million                    | 500, 2000000
+                    Grants of £500 to £10k                          | 500, 10000
+                    Grants of £250 to 50k                           | 250, 50000
+                    Awards of £1 and £5 million                     | 1, 5000000
+                    """)
+    void numberThatMayNotBePoundsIsNotTakenAsAnAmount(String words, String pounds) {
+        var expected = Arrays.stream(pounds.split(", ")).map(Long::valueOf).toList();
+
+        assertThat(Amounts.poundsIn(words)).containsExactlyElementsOf(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    ',000 are available' | true
+                    '.50 to apply'       | true
+                    ' million'           | true
+                    ' m'                 | true
+                    'k'                  | true
+                    ' bn in total'       | true
+                    ' minimum'           | false
+                    ' are available'     | false
+                    '. Apply now'        | false
+                    ', and more'         | false
+                    ''                   | false
+                    """)
+    void whatFollowsNumberCanBePartOfIt(String after, boolean carriesOn) {
+        assertThat(Amounts.carriesOn(after)).isEqualTo(carriesOn);
     }
 }

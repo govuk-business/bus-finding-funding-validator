@@ -13,6 +13,8 @@ import java.time.Instant;
 public record Evidence(String address, String text, ReadBy readBy, Instant fetchedAt) {
 
     public enum ReadBy {
-        CODE
+        CODE,
+        /** Suggested by the AI reader, and never taken as clear. The words are checked by code to be on the page. */
+        AI
     }
 }

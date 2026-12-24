@@ -58,7 +58,7 @@ class DraftBuilderTest {
         ((ObjectNode) specification.at("/components/schemas/Scheme/properties"))
                 .putObject("carbonReduction")
                 .put("type", "boolean");
-        var data = new FundingData(SchemeFormat.of(specification), DATA.areas());
+        var data = new FundingData(SchemeFormat.of(specification), DATA.areas(), DATA.sectors());
 
         var draft = DraftBuilder.build(data, List.of(page(PAGE, "<h1>Growth Grant</h1>")), Map.of());
 
