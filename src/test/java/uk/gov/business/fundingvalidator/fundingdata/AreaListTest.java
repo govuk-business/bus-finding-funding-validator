@@ -28,6 +28,7 @@ class AreaListTest {
                     Darlington and Darlington                | {"localAuthorities":["E06000005"]}
                     England, North East, Hartlepool          | {"countries":["England"],"regions":["North East"],"localAuthorities":["E06000001"]}
                     Cambridgeshire                           | {"localAuthorities":["E07000008","E07000009","E07000010","E07000011","E07000012"]}
+                    Bournemouth, Christchurch and Poole      | {"localAuthorities":["E06000058"]}
                     North East England                       | none
                     Hartlepool and somewhere else            | none
                     Darlington, the Tees Valley              | none

@@ -13,6 +13,128 @@
    "name": "Equity investment"
   }
  ],
+ "sectors": [
+  {
+   "code": "administrative-support",
+   "name": "Administrative and Support Service Activities"
+  },
+  {
+   "code": "advisory-financial",
+   "name": "Advisory and Financial Services"
+  },
+  {
+   "code": "agriculture",
+   "name": "Agriculture, Forestry and Fishing"
+  },
+  {
+   "code": "arts-leisure",
+   "name": "Arts, Entertainment and Leisure"
+  },
+  {
+   "code": "franchises",
+   "name": "Business Franchises"
+  },
+  {
+   "code": "construction",
+   "name": "Construction"
+  },
+  {
+   "code": "consumer-goods",
+   "name": "Consumer Goods and Services"
+  },
+  {
+   "code": "education",
+   "name": "Education"
+  },
+  {
+   "code": "energy-supply",
+   "name": "Electricity, Gas, Steam and Air Conditioning Supply"
+  },
+  {
+   "code": "engineering",
+   "name": "Engineering"
+  },
+  {
+   "code": "extractives",
+   "name": "Extractives and Mining"
+  },
+  {
+   "code": "financial-insurance",
+   "name": "Financial and Insurance Services"
+  },
+  {
+   "code": "haulage-logistics",
+   "name": "Haulage and Logistics"
+  },
+  {
+   "code": "health-social-care",
+   "name": "Health and Social Care"
+  },
+  {
+   "code": "hospitality",
+   "name": "Hospitality, Accommodation and Food Service Activities"
+  },
+  {
+   "code": "human-health",
+   "name": "Human Health and Social Work Activities"
+  },
+  {
+   "code": "life-sciences",
+   "name": "Life Sciences"
+  },
+  {
+   "code": "manufacturing",
+   "name": "Manufacturing"
+  },
+  {
+   "code": "mining-quarrying",
+   "name": "Mining and Quarrying"
+  },
+  {
+   "code": "online-retail",
+   "name": "Online retail"
+  },
+  {
+   "code": "other",
+   "name": "Other"
+  },
+  {
+   "code": "plastics",
+   "name": "Plastics Manufacturing"
+  },
+  {
+   "code": "professional-scientific",
+   "name": "Professional, Scientific and Technical Activities"
+  },
+  {
+   "code": "real-estate",
+   "name": "Real Estate Activities"
+  },
+  {
+   "code": "specialist-engineering",
+   "name": "Specialist Engineering, Infrastructure"
+  },
+  {
+   "code": "technology",
+   "name": "Technology"
+  },
+  {
+   "code": "transport-storage",
+   "name": "Transportation and Storage"
+  },
+  {
+   "code": "utilities",
+   "name": "Utilities"
+  },
+  {
+   "code": "waste",
+   "name": "Waste Management"
+  },
+  {
+   "code": "wholesale-retail",
+   "name": "Wholesale and Retail Trade"
+  }
+ ],
  "areas": [
   {
    "code": "E92000001",

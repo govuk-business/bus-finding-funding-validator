@@ -56,7 +56,9 @@ import uk.gov.business.fundingvalidator.reading.SchemeReader;
  * <p>The copies of a draft's pages are kept, so that it can always be built again. How long they are kept is not
  * agreed yet.
  *
- * <p>The funding data API is read before any transaction starts, as it can take seconds. Two things can change a draft
+ * <p>The funding data API is read before any transaction starts, as it can take seconds. So is the AI reader asked, when
+ * a page is added, as it can take longer. Building a draft again uses what the reader said then, and never asks it
+ * again: a person may be waiting. Two things can change a draft
  * at once, such as a page being added while drafts are read again. The draft's version stops one undoing the other,
  * and the one that finds it changed tries once more.
  */
@@ -73,6 +75,7 @@ public class DraftService {
     private final CheckRepository checks;
     private final PageFetchRepository fetches;
     private final CheckQueue queue;
+    private final AiReadingService aiReadings;
     private final JsonMapper jsonMapper;
     private final TransactionTemplate transaction;
     private final TransactionTemplate reading;
@@ -83,6 +86,7 @@ public class DraftService {
             CheckRepository checks,
             PageFetchRepository fetches,
             CheckQueue queue,
+            AiReadingService aiReadings,
             JsonMapper jsonMapper,
             TransactionTemplate transaction) {
         this.fundingData = fundingData;
@@ -90,6 +94,7 @@ public class DraftService {
         this.checks = checks;
         this.fetches = fetches;
         this.queue = queue;
+        this.aiReadings = aiReadings;
         this.jsonMapper = jsonMapper;
         this.transaction = transaction;
         this.reading = new TransactionTemplate(Objects.requireNonNull(transaction.getTransactionManager()));
@@ -101,6 +106,9 @@ public class DraftService {
      * check is then ready for review. If a person has decided about the draft it was asked for since, the page starts a
      * new one.
      *
+     * <p>If the AI reader is switched on, it is asked to read the page first. Whatever comes of that, the draft is
+     * built.
+     *
      * <p>The check given is not changed, so that what came of it can still be recorded if this fails.
      *
      * @throws uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException if there is no funding data API
@@ -110,6 +118,8 @@ public class DraftService {
      */
     public UUID addPage(CheckEntity check, PageFetchEntity fetch) {
         FundingData data = fundingData.read();
+        // After the funding data, so that the reader is not asked about a page whose draft cannot be built.
+        aiReadings.read(fetch, data);
         UUID draftId = onceMoreIfDraftChanged(() -> transaction.execute(_ -> {
             CheckEntity current = checks.findById(check.getId())
                     .filter(found -> Objects.equals(found.getVersion(), check.getVersion()))
@@ -205,6 +215,7 @@ public class DraftService {
                 read.content().parts(),
                 read.content().suggestedId(),
                 read.content().missing(),
+                read.content().aiReadings(),
                 likelyMatches,
                 read.rejectedBefore(),
                 decision(read.draft()));
@@ -462,6 +473,7 @@ public class DraftService {
                                 .toList())
                         .stream()
                         .collect(Collectors.toMap(PageFetchEntity::getId, Function.identity()));
+        Map<UUID, DraftBuilder.AiRead> readByAi = aiReadings.savedFor(fetched.values(), data);
         var read = new ArrayList<DraftBuilder.Page>();
         for (CheckEntity check : pages) {
             PageFetchEntity fetch = fetched.get(check.getPageFetchId());
@@ -471,7 +483,8 @@ public class DraftService {
                 throw new IllegalStateException("A page of a draft has no copy. Check: " + check.getId());
             }
             String address = Objects.requireNonNullElse(fetch.getFinalAddress(), fetch.getRequestedAddress());
-            read.add(new DraftBuilder.Page(address, SchemeReader.read(copy, address, fetch.getFetchedAt())));
+            read.add(new DraftBuilder.Page(
+                    address, SchemeReader.read(copy, address, fetch.getFetchedAt()), readByAi.get(fetch.getId())));
         }
         draft.built(jsonMapper.writeValueAsString(DraftBuilder.build(data, read, answers)), now());
         drafts.saveAndFlush(draft);

@@ -67,7 +67,7 @@ public class FundingDataClient implements FundingDataSource {
         needsSettings();
         JsonNode specification = get(client, "/openapi.json", false);
         JsonNode lists = get(client, "/v1/lists", true);
-        return new FundingData(SchemeFormat.of(specification), AreaList.of(lists));
+        return new FundingData(SchemeFormat.of(specification), AreaList.of(lists), Sector.listOf(lists));
     }
 
     @Override

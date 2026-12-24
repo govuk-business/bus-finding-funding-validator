@@ -28,7 +28,8 @@ public class CheckQueue {
     private static final List<Duration> WAITS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5));
 
     // How long after a check is started it is taken to have been left part way through. A page takes two minutes at
-    // most. Reading the funding data API takes a minute at most, and building the draft seconds.
+    // most. Reading the funding data API takes a minute at most, and building the draft seconds. The made-up AI reader
+    // takes no time. A reader that asks a model must have a time limit that fits within what is left.
     // Until then, a second copy of the validator does not start it as well, as when a new version takes over.
     private static final Duration HELD_FOR = Duration.ofMinutes(4);
 

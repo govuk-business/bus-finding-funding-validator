@@ -2,6 +2,7 @@ package uk.gov.business.fundingvalidator.draft;
 
 import java.text.Normalizer;
 import java.text.NumberFormat;
+import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -15,8 +16,12 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
+import uk.gov.business.fundingvalidator.aireading.AiSuggestions;
+import uk.gov.business.fundingvalidator.constants.AiOutcome;
 import uk.gov.business.fundingvalidator.constants.DataItem;
 import uk.gov.business.fundingvalidator.constants.Mark;
+import uk.gov.business.fundingvalidator.draft.DraftContent.AiItem;
+import uk.gov.business.fundingvalidator.draft.DraftContent.AiReading;
 import uk.gov.business.fundingvalidator.draft.DraftContent.Evidence;
 import uk.gov.business.fundingvalidator.draft.DraftContent.FoundValue;
 import uk.gov.business.fundingvalidator.draft.DraftContent.Item;
@@ -31,11 +36,40 @@ import uk.gov.business.fundingvalidator.reading.Value;
 /**
  * Builds a draft from what was read on each of its pages. It is built again from the start whenever a page is added or
  * the pages are read again, and keeps only what a person has answered.
+ *
+ * <p>What the AI reader suggests for a page is put beside what code read, for a person to check. It is never taken as
+ * the value of a data item.
  */
 public final class DraftBuilder {
 
-    /** What was read from one page of the draft. */
-    public record Page(String address, SchemeReading reading) {}
+    /**
+     * What was read from one page of the draft.
+     *
+     * @param ai what came of asking the AI reader to read it. Null if it was not asked, as when it is switched off
+     */
+    public record Page(
+            String address, SchemeReading reading, @Nullable AiRead ai) {
+
+        /** A page that only code read. */
+        public Page(String address, SchemeReading reading) {
+            this(address, reading, null);
+        }
+    }
+
+    /**
+     * What came of asking the AI reader to read a page.
+     *
+     * @param fetchedAt when the page was fetched
+     * @param readAt when the reader was asked
+     * @param model what read the page. Null if it was not read
+     * @param suggestions what stands of its reply, once code has checked it. Null if it was not read
+     */
+    public record AiRead(
+            AiOutcome outcome,
+            Instant fetchedAt,
+            Instant readAt,
+            @Nullable String model,
+            @Nullable AiSuggestions suggestions) {}
 
     // Long enough for a provider and a name, and well within what the API takes.
     private static final int LONGEST_SUGGESTED_ID = 60;
@@ -62,11 +96,15 @@ public final class DraftBuilder {
             } else {
                 built = weighUp(item.get(), property, data, pages);
             }
+            if (item.isPresent()) {
+                built = withSuggestions(built, item.get(), property, data, pages);
+            }
             JsonNode answer = answers.get(property.name());
             items.put(property.name(), answer == null ? built : built.answeredWith(answer));
         }
         checkDetailsAreForType(data, items);
-        return new DraftContent(items, parts(data, pages), suggestedId(data, items), missing(data, items));
+        return new DraftContent(
+                items, parts(data, pages), suggestedId(data, items), missing(data, items), aiReadings(pages));
     }
 
     // Where the pages say the same, it is one value with all of its evidence. Where they differ, every value is kept.
@@ -122,6 +160,104 @@ public final class DraftBuilder {
             other.evidence().stream().filter(one -> !all.contains(one)).forEach(all::add);
             return new Matched(value, asRead, problems, all);
         }
+    }
+
+    // What the AI reader suggests is put after what code read, and never in its place. A value that is clear stands as
+    // it is. Anything else is for a person to answer: nothing that was read by AI is ever marked clear.
+    private static Item withSuggestions(
+            Item built, DataItem item, Property property, FundingData data, List<Page> pages) {
+        if (built.mark() == Mark.CLEAR) {
+            return built;
+        }
+        var groups = new LinkedHashMap<String, Matched>();
+        for (Page page : pages) {
+            for (ItemReading.Found found : suggested(item, page)) {
+                Matched matched =
+                        item == DataItem.SECTORS ? sector(found.value()) : match(property, data, found.value());
+                List<Evidence> evidence = evidence(found);
+                String key = matched.value() != null
+                        ? "value:" + matched.value()
+                        : "words:" + matched.asRead() + "|"
+                                + evidence.getFirst().text();
+                groups.merge(key, matched.with(evidence), Matched::and);
+            }
+        }
+        if (groups.isEmpty()) {
+            return built;
+        }
+        var values = new ArrayList<>(built.values());
+        for (Matched matched : groups.values()) {
+            // Why a suggestion has no value is not a problem with the data item. Its words are there for the person.
+            values.add(new FoundValue(matched.value(), matched.asRead(), List.copyOf(matched.evidence())));
+        }
+        Mark mark = built.mark() == Mark.PAGE_DOES_NOT_SAY ? Mark.UNCLEAR : built.mark();
+        return new Item(mark, List.copyOf(values), built.problems());
+    }
+
+    // Each data item the AI reader reads is named here. Any other has no suggestions.
+    private static List<ItemReading.Found> suggested(DataItem item, Page page) {
+        AiSuggestions suggestions = page.ai() == null ? null : page.ai().suggestions();
+        if (suggestions == null) {
+            return List.of();
+        }
+        return switch (item) {
+            case AMOUNT -> suggestions.amount().found();
+            case AREAS -> suggestions.areas().found();
+            case SECTORS -> suggestions.sectors().found();
+            default -> List.of();
+        };
+    }
+
+    // A scheme gives its sectors as a list of codes. A suggestion is one sector, already checked to be on the list.
+    private static Matched sector(@Nullable Value read) {
+        if (!(read instanceof Value.Text code)) {
+            return new Matched(null, null, List.of(), List.of());
+        }
+        return new Matched(JSON.arrayNode().add(code.text()), null, List.of(), List.of());
+    }
+
+    private static List<AiReading> aiReadings(List<Page> pages) {
+        var readings = new ArrayList<AiReading>();
+        for (Page page : pages) {
+            AiRead ai = page.ai();
+            if (ai == null) {
+                continue;
+            }
+            AiSuggestions suggestions = ai.suggestions();
+            readings.add(
+                    suggestions == null
+                            ? new AiReading(
+                                    page.address(),
+                                    ai.fetchedAt(),
+                                    ai.outcome(),
+                                    ai.readAt(),
+                                    ai.model(),
+                                    null,
+                                    null,
+                                    null,
+                                    null,
+                                    null,
+                                    0,
+                                    0)
+                            : new AiReading(
+                                    page.address(),
+                                    ai.fetchedAt(),
+                                    ai.outcome(),
+                                    ai.readAt(),
+                                    ai.model(),
+                                    suggestions.pageKind(),
+                                    suggestions.pageKindWords(),
+                                    aiItem(suggestions.amount()),
+                                    aiItem(suggestions.areas()),
+                                    aiItem(suggestions.sectors()),
+                                    suggestions.notOnPage(),
+                                    suggestions.notOnList()));
+        }
+        return List.copyOf(readings);
+    }
+
+    private static AiItem aiItem(AiSuggestions.Item item) {
+        return new AiItem(item.said(), item.words());
     }
 
     // The value in the API's format, if it is one the API allows.
@@ -245,6 +381,7 @@ public final class DraftBuilder {
         return List.copyOf(parts);
     }
 
+    // What the AI reader suggests is not a value the scheme has. Only a page read by code, or a person, gives one.
     private static List<String> missing(FundingData data, Map<String, Item> items) {
         return data.format().required().stream()
                 .filter(name -> {
@@ -252,9 +389,16 @@ public final class DraftBuilder {
                     return item == null
                             || (item.answered()
                                     ? item.correction() == null
-                                    : item.values().stream().allMatch(value -> value.value() == null));
+                                    : item.values().stream()
+                                            .allMatch(value -> value.value() == null || suggestedByAi(value)));
                 })
                 .toList();
+    }
+
+    private static boolean suggestedByAi(FoundValue value) {
+        return !value.evidence().isEmpty()
+                && value.evidence().stream()
+                        .allMatch(evidence -> evidence.readBy().equals(READ_BY_AI));
     }
 
     // From the provider and the name, as the person would see them. Null if there is no name to make it from.
@@ -321,12 +465,14 @@ public final class DraftBuilder {
         return found.evidence().stream().map(DraftBuilder::evidence).toList();
     }
 
+    private static final String READ_BY_AI = readBy(uk.gov.business.fundingvalidator.reading.Evidence.ReadBy.AI);
+
+    private static String readBy(uk.gov.business.fundingvalidator.reading.Evidence.ReadBy readBy) {
+        return readBy.name().toLowerCase(Locale.ROOT);
+    }
+
     private static Evidence evidence(uk.gov.business.fundingvalidator.reading.Evidence evidence) {
-        return new Evidence(
-                evidence.address(),
-                evidence.text(),
-                evidence.readBy().name().toLowerCase(Locale.ROOT),
-                evidence.fetchedAt());
+        return new Evidence(evidence.address(), evidence.text(), readBy(evidence.readBy()), evidence.fetchedAt());
     }
 
     private static String words(Value value) {
