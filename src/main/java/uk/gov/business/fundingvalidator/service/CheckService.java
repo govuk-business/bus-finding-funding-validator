@@ -14,6 +14,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.DraftState;
@@ -27,9 +28,14 @@ import uk.gov.business.fundingvalidator.jpa.repository.StateOfDraft;
 import uk.gov.business.fundingvalidator.page.AddressNotAllowedException;
 import uk.gov.business.fundingvalidator.page.PageAddress;
 
-/** Takes requests for checks, and says how they are getting on. {@link CheckWorker} does the work. */
+/**
+ * Takes requests for checks, and says how they are getting on. {@link CheckWorker} does the work.
+ *
+ * <p>Whatever is read is read as it was at one moment. Otherwise a draft could be deleted after its checks were read and
+ * before its state was.
+ */
 @Service
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class CheckService {
 
     /** The most checks one person can ask for in an hour. It stops a mistake from keeping the validator busy. */

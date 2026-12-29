@@ -25,6 +25,9 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
 
     List<CheckEntity> findByRequestedByOrderByRequestedAtDesc(String person, Limit limit);
 
+    /** Every check for the draft, whatever came of it. */
+    List<CheckEntity> findByDraftId(UUID draftId);
+
     /** The draft's pages that have been read, in the order they were added. */
     List<CheckEntity> findByDraftIdAndStateOrderByFinishedAtAscIdAsc(UUID draftId, String state);
 

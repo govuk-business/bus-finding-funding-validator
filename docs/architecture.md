@@ -205,6 +205,7 @@ sequenceDiagram
 | What the AI reader replied is removed with the copy of its page | The reply has sentences of the page in it, so it is kept no longer than the copy. The record that a call was made, and its size, stays |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |
+| A person can delete a draft, and it is then gone | For now the drafts are an experiment, and failed checks crowd the list. Keeping deleted drafts in an archive may replace this later. An approved draft cannot be deleted, as it is the only record of who approved a scheme |
 | A draft has at most 10 pages | Each is read again whenever one is added, so the work a draft can cause has a limit |
 | Checks are done one at a time | It keeps to one request at a time for any site with no further rules. A slow site holds up the checks after it for a few minutes at most, and nobody is waiting on a page for them |
 | A person is known by their short reference in the Funding admin | We are not approved to hold staff email addresses outside our own AWS account. The reference is enough to show who asked, and to limit how much one person can ask for |

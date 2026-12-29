@@ -177,6 +177,16 @@ Content-Type: application/json
     });
 %}
 
+### Delete it, with its pages and their copies. It cannot be undone. Needs a token that can write
+DELETE {{baseUrl}}/v1/drafts/{{draft}}
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The draft is deleted", () => {
+        client.assert(response.status === 204, "status " + response.status + ". Has it been approved, or is a page still being checked for it?");
+    });
+%}
+
 ### Build every draft that is waiting for review again. Needs a token that can write. For a developer, after a data item or a reading rule is added
 POST {{baseUrl}}/v1/drafts/read-again
 Authorization: Bearer {{token}}
