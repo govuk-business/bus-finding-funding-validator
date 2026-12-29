@@ -1,5 +1,6 @@
 package uk.gov.business.fundingvalidator.jpa;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
@@ -29,6 +30,10 @@ public class DraftEntity {
     // The DraftContent, as JSON.
     @JdbcTypeCode(SqlTypes.JSON)
     private String content;
+
+    // For queries only. The database works it out from the content.
+    @Column(insertable = false, updatable = false)
+    private @Nullable String schemeName;
 
     private Instant createdAt;
     private Instant builtAt;

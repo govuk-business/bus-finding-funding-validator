@@ -9,10 +9,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,8 +44,11 @@ public class CheckService {
     /** The most checks one person can ask for in an hour. It stops a mistake from keeping the validator busy. */
     public static final int MOST_IN_AN_HOUR = 30;
 
-    /** The most checks a list holds. */
-    public static final int LONGEST_LIST = 100;
+    /** The most checks on one page of the list. */
+    public static final int PAGE_SIZE = 25;
+
+    /** The last page that can be asked for. The database library counts no further. */
+    public static final int LAST_PAGE = Integer.MAX_VALUE / PAGE_SIZE;
 
     private static final Duration HOUR = Duration.ofHours(1);
 
@@ -67,8 +73,6 @@ public class CheckService {
     @Transactional
     public Requested request(String address, RequestedBy requestedBy, @Nullable UUID draftId) {
         String page = page(address);
-        // Pages are only added to a draft that is waiting for review, which is checked below.
-        @Nullable DraftState draftState = draftId == null ? null : DraftState.WAITING_FOR_REVIEW;
         // One at a time, so that two requests at once cannot both be new, or both be the last that is allowed.
         repository.holdOtherChanges();
         if (draftId != null) {
@@ -77,7 +81,7 @@ public class CheckService {
                     pages.stream().filter(one -> one.getAddress().equals(page)).findFirst();
             // It is not fetched again.
             if (same.isPresent()) {
-                return new Requested(toDto(same.get(), draftState), false);
+                return new Requested(toDto(same.get()), false);
             }
             if (pages.size() >= DraftService.MOST_PAGES) {
                 throw new PageNotAddedException(
@@ -90,22 +94,27 @@ public class CheckService {
                 throw new PageNotAddedException(
                         "The page is already being checked for another draft. Ask again once that check has ended");
             }
-            return new Requested(toDto(current.get(), draftState), false);
+            return new Requested(toDto(current.get()), false);
         }
         // The database holds a time less exactly than Java does. This way, every answer gives the same one.
         var now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         refuseTooMany(requestedBy.person(), now);
         CheckEntity check = repository.save(new CheckEntity(
                 page, requestedBy.person(), requestedBy.service(), requestedBy.tokenId(), now, draftId));
-        return new Requested(toDto(check, draftState), true);
+        return new Requested(toDto(check), true);
     }
 
     public Check get(UUID id) {
         return repository.findById(id).map(this::toDto).orElseThrow(() -> new CheckNotFoundException(id));
     }
 
-    public CheckList list() {
-        return new CheckList(toDtos(repository.findByOrderByRequestedAtDescIdDesc(Limit.of(LONGEST_LIST))));
+    /**
+     * @param search part of a page's address or of a draft's scheme name. Blank for every check
+     * @param page which page of the list, from 1 to {@link #LAST_PAGE}
+     */
+    public CheckList list(String search, int page) {
+        Page<CheckEntity> found = repository.search(search.strip(), PageRequest.of(page - 1, PAGE_SIZE));
+        return new CheckList(toDtos(found.getContent()), found.getTotalElements(), found.getTotalPages());
     }
 
     // The draft's pages, whether read or still to do, once it is known that more can be added.
@@ -144,15 +153,15 @@ public class CheckService {
         return toDtos(List.of(check)).getFirst();
     }
 
-    // The drafts' states are read together, not one for each check.
+    // The drafts' states and names are read together, not one for each check.
     private List<Check> toDtos(List<CheckEntity> checks) {
         Set<UUID> draftIds = checks.stream()
                 .flatMap(check -> Stream.ofNullable(check.getDraftId()))
                 .collect(Collectors.toSet());
-        Map<UUID, DraftState> states = draftIds.isEmpty()
+        Map<UUID, StateOfDraft> states = draftIds.isEmpty()
                 ? Map.of()
                 : drafts.findStates(draftIds).stream()
-                        .collect(Collectors.toMap(StateOfDraft::draftId, draft -> DraftState.of(draft.state())));
+                        .collect(Collectors.toMap(StateOfDraft::draftId, Function.identity()));
         return checks.stream()
                 .map(check -> {
                     UUID draftId = check.getDraftId();
@@ -162,7 +171,7 @@ public class CheckService {
                 .toList();
     }
 
-    private static Check toDto(CheckEntity check, @Nullable DraftState draftState) {
+    private static Check toDto(CheckEntity check, @Nullable StateOfDraft draft) {
         return new Check(
                 check.getId(),
                 check.getAddress(),
@@ -172,6 +181,7 @@ public class CheckService {
                 check.getRequestedAt(),
                 check.getFinishedAt(),
                 check.getDraftId(),
-                draftState);
+                draft == null ? null : DraftState.of(draft.state()),
+                draft == null ? null : draft.schemeName());
     }
 }

@@ -25,8 +25,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import uk.gov.business.fundingvalidator.config.OpenApiConfiguration;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
@@ -147,11 +149,16 @@ public class CheckResource {
     @GetMapping
     @Operation(
             operationId = "listChecks",
-            summary = "List the latest checks",
-            description = "Returns the latest " + CheckService.LONGEST_LIST
-                    + " checks, whoever asked for them, newest first. Requires role " + Roles.READ,
+            summary = "List and search the checks",
+            description = "Returns the checks, whoever asked for them, newest first, " + CheckService.PAGE_SIZE
+                    + " to a page. Requires role " + Roles.READ,
             responses = {
                 @ApiResponse(responseCode = "200", description = "The checks."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description =
+                                "The page is not a number from 1, or the search has a character that no text can have.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
                 @ApiResponse(
                         responseCode = "401",
                         description = NO_TOKEN,
@@ -161,8 +168,20 @@ public class CheckResource {
                         description = NO_ROLE + Roles.READ,
                         content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
             })
-    public CheckList listChecks() {
-        return checkService.list();
+    public CheckList listChecks(
+            @Parameter(
+                            description =
+                                    "Part of the address of a page, or of the name of a draft's scheme. Capital and "
+                                            + "small letters are the same. Leave it out for every check.",
+                            example = "growth")
+                    @RequestParam(defaultValue = "")
+                    String search,
+            @Parameter(description = "Which page of the list, from 1.") @RequestParam(defaultValue = "1") int page) {
+        // The database cannot take the character with code 0.
+        if (page < 1 || page > CheckService.LAST_PAGE || search.indexOf('\0') >= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return checkService.list(search, page);
     }
 
     @GetMapping("/{id}")

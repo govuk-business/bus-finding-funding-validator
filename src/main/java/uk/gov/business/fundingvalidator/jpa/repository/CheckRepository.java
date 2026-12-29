@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -64,7 +66,19 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
             order by draft.decidedAt desc, draft.id, check.finishedAt, check.id""")
     List<RejectedBefore> findPagesOfDecidedDrafts(String draftState, String checkState);
 
-    List<CheckEntity> findByOrderByRequestedAtDescIdDesc(Limit limit);
+    /**
+     * The checks whose address, or whose draft's scheme name, has this text somewhere in it, newest first. Capital and
+     * small letters are the same.
+     *
+     * @param search empty for every check
+     */
+    @Query("""
+            select check from CheckEntity check left join DraftEntity draft on draft.id = check.draftId
+            where :search = ''
+                or locate(lower(:search), lower(check.address)) > 0
+                or locate(lower(:search), lower(draft.schemeName)) > 0
+            order by check.requestedAt desc, check.id desc""")
+    Page<CheckEntity> search(String search, Pageable page);
 
     /**
      * The check to work on next: a new one, one that is due to be tried again, or one that was started so long ago that

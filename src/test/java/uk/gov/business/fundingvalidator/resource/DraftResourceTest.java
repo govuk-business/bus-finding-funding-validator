@@ -1198,10 +1198,48 @@ class DraftResourceTest extends IntegrationTestBase {
                             tuple(CheckState.READY_FOR_REVIEW, DraftState.WAITING_FOR_REVIEW));
         }
 
+        @Test
+        void checksAreFoundByTheNameOfTheirDraftsScheme() {
+            UUID draftId = draftFrom(PAGE);
+            ask(OTHER_PAGE, draftId).expectStatus().isAccepted();
+            UUID other = draftFrom("https://other.example/unnamed");
+            assertThat(other).isNull();
+
+            // Both pages of the draft, whether or not they have been read.
+            assertThat(checks("GROWTH gra"))
+                    .extracting(Check::address, Check::schemeName)
+                    .containsExactly(tuple(OTHER_PAGE, "Growth Grant"), tuple(PAGE, "Growth Grant"));
+            assertThat(checks("unnamed")).extracting(Check::schemeName).containsOnlyNulls();
+
+            // A page after the last, so that the database has to count those with the name.
+            get("/v1/checks?search=growth&page=2")
+                    .expectBody()
+                    .jsonPath("total")
+                    .isEqualTo(2)
+                    .jsonPath("checks")
+                    .isEmpty();
+
+            // Left blank by a person, the name that was read stays.
+            answer(draftId, "{\"name\": null}").expectStatus().is2xxSuccessful();
+            assertThat(checks("growth")).hasSize(2);
+
+            // What a person gives takes the place of what was read, and is kept when the page is read again.
+            answer(draftId, "{\"name\": \"Expansion Fund\"}").expectStatus().is2xxSuccessful();
+            worker.run();
+            assertThat(checks("Growth Grant")).isEmpty();
+            assertThat(checks("expansion"))
+                    .extracting(Check::schemeName)
+                    .containsExactly("Expansion Fund", "Expansion Fund");
+        }
+
         private List<Check> checks() {
+            return checks("");
+        }
+
+        private List<Check> checks(String search) {
             return Objects.requireNonNull(webTestClient
                             .get()
-                            .uri("/v1/checks")
+                            .uri("/v1/checks?search={search}", search)
                             .headers(setAuthorisation(Roles.READ))
                             .exchange()
                             .expectStatus()
