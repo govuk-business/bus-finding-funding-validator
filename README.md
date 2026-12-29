@@ -46,6 +46,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `src/main/java/.../config` | Settings: token checking, response headers, the request log, the specification and the database address |
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/test` | The tests |
+| `test-set/` | What the [AI reader](#the-ai-reader) is to be measured against: the published schemes, and made-up pages with their right answers. See its [README](test-set/README.md) |
 | `scripts/` | Make a key pair, show its fingerprint, issue a token, get a token for yourself, deploy to Heroku, give the Funding admin its token there |
 | `http/` | Saved requests for IntelliJ's HTTP Client, which check their own answers |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
