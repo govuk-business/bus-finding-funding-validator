@@ -33,6 +33,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
         assertThat(specification().get("paths").propertyNames())
                 .containsExactlyInAnyOrder(
                         "/v1/checks",
+                        "/v1/checks/by-draft",
                         "/v1/checks/{id}",
                         "/v1/drafts/{id}",
                         "/v1/drafts/{id}/answers",

@@ -66,6 +66,7 @@ class CheckResourceTest extends IntegrationTestBase {
         void readingNeedsTokenWithTheReadRole() {
             assertSecured(PATH);
             assertSecured(PATH + "/" + UUID.randomUUID());
+            assertSecured(PATH + "/by-draft");
         }
 
         @Test
@@ -362,6 +363,7 @@ class CheckResourceTest extends IntegrationTestBase {
         @CsvSource({"page, 0", "page, -1", "page, two", "page, 99999999999", "page, 2147483647", "search, '\0'"})
         void requestThatMakesNoSenseIsRefused(String name, String value) {
             expectProblem(ask(PATH + "?" + name + "={value}", value), 400, "Bad request");
+            expectProblem(ask(PATH + "/by-draft?" + name + "={value}", value), 400, "Bad request");
         }
 
         @Test
