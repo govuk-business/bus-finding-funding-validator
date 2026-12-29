@@ -49,6 +49,7 @@ These lines need no action:
 | `A draft was published` | The funding data API has the scheme |
 | `A draft was not published, and is waiting for review again` | The funding data API refused the scheme. The Funding admin showed the person why |
 | `A draft was rejected` | A person rejected a draft. The reason is in the record, not the log |
+| `A draft was deleted` or `A check was deleted` | A person deleted it in the Funding admin, whose own log says who. It cannot be brought back |
 | `Removed copies of pages kept for P90D` | The removal of old copies, every six hours. It says how many were removed |
 | `Read the pages of the drafts waiting for review again` | A developer asked for every draft to be built again. It says how many were built and how many were left as they were |
 

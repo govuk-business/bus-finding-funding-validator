@@ -18,12 +18,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import uk.gov.business.fundingvalidator.config.OpenApiConfiguration;
 import uk.gov.business.fundingvalidator.constants.Roles;
@@ -32,6 +34,7 @@ import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
 import uk.gov.business.fundingvalidator.dto.Problem;
 import uk.gov.business.fundingvalidator.service.CheckService;
+import uk.gov.business.fundingvalidator.service.DeletionService;
 import uk.gov.business.fundingvalidator.service.RequestedBy;
 
 @RestController
@@ -48,9 +51,11 @@ public class CheckResource {
     private static final String NO_ROLE = "The token does not have the role this needs. Requires role ";
 
     private final CheckService checkService;
+    private final DeletionService deletionService;
 
-    public CheckResource(CheckService checkService) {
+    public CheckResource(CheckService checkService, DeletionService deletionService) {
         this.checkService = checkService;
+        this.deletionService = deletionService;
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -186,5 +191,41 @@ public class CheckResource {
             })
     public Check getCheck(@PathVariable UUID id) {
         return checkService.get(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            operationId = "deleteCheck",
+            summary = "Delete a check whose page could not be read",
+            description = "It cannot be undone. A page that was read is deleted with its draft.\n\nRequires role "
+                    + Roles.WRITE,
+            responses = {
+                @ApiResponse(responseCode = "204", description = "It is deleted."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The ID is not written as an ID is.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = NO_TOKEN + " A token with the write role signed by a key that cannot carry it "
+                                + "is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = NO_ROLE + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no check with this ID.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description = "The check has not ended, or its page was read. Nothing was deleted.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public void deleteCheck(@PathVariable UUID id) {
+        deletionService.deleteCheck(id);
     }
 }

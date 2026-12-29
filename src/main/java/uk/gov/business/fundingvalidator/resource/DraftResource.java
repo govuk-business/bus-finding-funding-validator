@@ -14,6 +14,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +33,7 @@ import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
 import uk.gov.business.fundingvalidator.dto.Problem;
 import uk.gov.business.fundingvalidator.dto.Publishing;
 import uk.gov.business.fundingvalidator.dto.Rejection;
+import uk.gov.business.fundingvalidator.service.DeletionService;
 import uk.gov.business.fundingvalidator.service.DraftDecisionService;
 import uk.gov.business.fundingvalidator.service.DraftService;
 import uk.gov.business.fundingvalidator.service.RequestedBy;
@@ -53,10 +55,13 @@ public class DraftResource {
 
     private final DraftService draftService;
     private final DraftDecisionService decisionService;
+    private final DeletionService deletionService;
 
-    public DraftResource(DraftService draftService, DraftDecisionService decisionService) {
+    public DraftResource(
+            DraftService draftService, DraftDecisionService decisionService, DeletionService deletionService) {
         this.draftService = draftService;
         this.decisionService = decisionService;
+        this.deletionService = deletionService;
     }
 
     @GetMapping("/{id}")
@@ -85,6 +90,44 @@ public class DraftResource {
             })
     public Draft getDraft(@PathVariable UUID id) {
         return draftService.get(id);
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            operationId = "deleteDraft",
+            summary = "Delete a draft and everything it was built from",
+            description =
+                    "Its checks, the copies of its pages and what the AI reader replied about them go with it. It cannot be undone.\n\nRequires role "
+                            + Roles.WRITE,
+            responses = {
+                @ApiResponse(responseCode = "204", description = "It is deleted."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description = "The ID is not written as an ID is.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = NO_TOKEN + " A token with the write role signed by a key that cannot carry it "
+                                + "is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = NO_ROLE + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no draft with this ID.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description =
+                                "The draft has been approved, a page is still being checked for it, or it changed at the same moment. Nothing was deleted.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public void deleteDraft(@PathVariable UUID id) {
+        deletionService.deleteDraft(id);
     }
 
     @PutMapping(path = "/{id}/answers", consumes = MediaType.APPLICATION_JSON_VALUE)

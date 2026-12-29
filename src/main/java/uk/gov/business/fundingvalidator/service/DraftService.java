@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -99,6 +100,8 @@ public class DraftService {
         this.transaction = transaction;
         this.reading = new TransactionTemplate(Objects.requireNonNull(transaction.getTransactionManager()));
         this.reading.setReadOnly(true);
+        // Everything as it was at one moment, so that a draft is never shown without pages that are deleted meanwhile.
+        this.reading.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     /**
@@ -477,8 +480,12 @@ public class DraftService {
         var read = new ArrayList<DraftBuilder.Page>();
         for (CheckEntity check : pages) {
             PageFetchEntity fetch = fetched.get(check.getPageFetchId());
-            String copy = fetch == null ? null : fetch.getCopy();
-            if (fetch == null || copy == null) {
+            if (fetch == null) {
+                // The draft was deleted after its checks were read, and its pages with it.
+                throw new ObjectOptimisticLockingFailureException(DraftEntity.class, draft.getId());
+            }
+            String copy = fetch.getCopy();
+            if (copy == null) {
                 // A draft's copies are never removed, so this would be a fault in the validator.
                 throw new IllegalStateException("A page of a draft has no copy. Check: " + check.getId());
             }

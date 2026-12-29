@@ -138,6 +138,7 @@ A check is one page that a member of staff has asked for. The Funding admin asks
 | `POST /v1/checks` | `FUNDING_VALIDATOR__RW` | Asks for a page to be checked. Answers at once with status 202 and the check |
 | `GET /v1/checks/{id}` | `FUNDING_VALIDATOR__RO` | One check, and how it is getting on |
 | `GET /v1/checks` | `FUNDING_VALIDATOR__RO` | The latest 100 checks, newest first |
+| `DELETE /v1/checks/{id}` | `FUNDING_VALIDATOR__RW` | [Deletes](#deleting) a check whose page could not be read |
 
 For example, on a laptop:
 
@@ -308,6 +309,7 @@ A draft is one scheme, built from up to 10 pages that were read, in the format t
 | `POST /v1/drafts/{id}/approve` | `FUNDING_VALIDATOR__RW` | Records that a person has [approved](#decisions) the draft, before it is published |
 | `POST /v1/drafts/{id}/published`, `POST /v1/drafts/{id}/not-published` | `FUNDING_VALIDATOR__RW` | Records whether the funding data API took the scheme |
 | `POST /v1/drafts/{id}/reject` | `FUNDING_VALIDATOR__RW` | Records that a person has rejected the draft, and why |
+| `DELETE /v1/drafts/{id}` | `FUNDING_VALIDATOR__RW` | [Deletes](#deleting) the draft and everything it was built from |
 | `POST /v1/drafts/read-again` | `FUNDING_VALIDATOR__RW` | Builds every draft that is waiting for review again from the copies of its pages. For a developer, after a data item or a reading rule is added |
 
 Each time a page is added, the draft is built again from all of its pages. The validator first reads the funding data API's specification and its lists of areas and sectors, so a draft always has every data item the API has, with the names and values the API uses. A data item added to the API is in the next draft, marked `for-person-to-decide` until a rule reads it.
@@ -385,6 +387,15 @@ curl --request POST http://localhost:8081/v1/drafts/ID-OF-THE-DRAFT/approve \
 - With no reason or no `schemeId`, or with one that another draft was approved with, the answer is status 400, "Decision not accepted".
 - If the draft has changed since `version`, has been approved again since, or is not in the state the request needs, the answer is status 409, "Draft not changed".
 - Whether every question has an answer is for the Funding admin to check, before it sends `approve`.
+
+### Deleting
+
+A person can delete what they no longer want in the list. It cannot be undone. If a page was tried more than once, the records of the earlier tries stay, and any copy they have is removed with other old copies.
+
+- `DELETE /v1/checks/{id}` deletes a check that ended as `could-not-be-checked`. If the page was for a draft, the draft stays as it is.
+- `DELETE /v1/drafts/{id}` deletes a draft that is `waiting-for-review` or `rejected`, with all of its checks, the copies of its pages and what the AI reader replied about them. A rejection that is deleted is no longer in `rejectedBefore` of a later draft from the same page.
+- A draft that has been approved cannot be deleted, because it is the record of who approved a scheme and what it was read from. Nor can a draft that a page is still being checked for, or a check that has not ended. The answer is status 409, "Not deleted".
+- A check that is deleted no longer counts towards the 30 a person can ask for in an hour.
 
 ### Likely matches
 

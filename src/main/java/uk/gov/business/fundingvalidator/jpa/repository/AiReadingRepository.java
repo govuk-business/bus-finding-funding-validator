@@ -15,6 +15,11 @@ public interface AiReadingRepository extends JpaRepository<AiReadingEntity, UUID
 
     List<AiReadingEntity> findByPageFetchIdIn(Collection<UUID> pageFetchIds);
 
+    /** Deletes what the AI reader replied about these copies, without reading it first. */
+    @Modifying
+    @Query("delete from AiReadingEntity reading where reading.pageFetchId in :pageFetchIds")
+    void deleteByPageFetchIdIn(Collection<UUID> pageFetchIds);
+
     /**
      * Removes the replies that were read from copies that have since been removed, as a reply has sentences of the page
      * in it. The rest of each record is kept.

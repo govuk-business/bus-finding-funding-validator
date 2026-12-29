@@ -11,7 +11,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -115,6 +118,7 @@ class DraftResourceTest extends IntegrationTestBase {
     void start() {
         checks.deleteAll();
         drafts.deleteAll();
+        jdbcClient.sql("delete from ai_readings").update();
         fetches.deleteAllInBatch();
         fundingData.reset();
         site = new StandInSite()
@@ -131,6 +135,8 @@ class DraftResourceTest extends IntegrationTestBase {
         fundingData.reset();
         checks.deleteAll();
         drafts.deleteAll();
+        // Other tests delete the fetches, which these point to.
+        jdbcClient.sql("delete from ai_readings").update();
         client.close();
         site.close();
     }
@@ -1263,6 +1269,189 @@ class DraftResourceTest extends IntegrationTestBase {
                 .param("value", value)
                 .param("id", draftId)
                 .update();
+    }
+
+    @Nested
+    class Deleting {
+
+        @Test
+        void needsTheWriteRole() {
+            UUID draftId = draftFrom(PAGE);
+
+            expectProblem(delete("/v1/drafts/" + draftId, Roles.READ), 403, "Not allowed");
+
+            assertThat(drafts.existsById(draftId)).isTrue();
+        }
+
+        @ParameterizedTest
+        @EnumSource(names = {"WAITING_FOR_REVIEW", "REJECTED"})
+        void draftGoesWithEverythingItWasBuiltFromAndNothingElse(DraftState state, CapturedOutput output) {
+            UUID draftId = draftFrom(PAGE);
+            askFor(OTHER_PAGE, draftId);
+            worker.run();
+            askFor("https://funding.example/not-there", draftId);
+            worker.run();
+            UUID other = draftFrom(PAGE);
+            jdbcClient.sql("""
+                            insert into ai_readings (id, page_fetch_id, outcome, read_at, took_ms)
+                            select gen_random_uuid(), id, 'failed', now(), 1 from page_fetches where copy is not null""").update();
+            if (state != DraftState.WAITING_FOR_REVIEW) {
+                setState(draftId, state);
+            }
+
+            delete("/v1/drafts/" + draftId, Roles.WRITE).expectStatus().isNoContent();
+
+            assertThat(drafts.findAll()).extracting("id").containsExactly(other);
+            assertThat(checks.findAll()).extracting("draftId").containsExactly(other);
+            assertThat(fetches.count()).isOne();
+            assertThat(copyOfFirstPage(other)).contains("Growth Grant");
+            // The other draft's only fetch, as the one before says.
+            assertThat(jdbcClient
+                            .sql("select page_fetch_id from ai_readings")
+                            .query(UUID.class)
+                            .list())
+                    .containsExactly(fetches.findAll().getFirst().getId());
+            assertThat(output.getAll()).contains("A draft was deleted. Draft: " + draftId);
+            expectProblem(delete("/v1/drafts/" + draftId, Roles.WRITE), 404, "Draft not found");
+        }
+
+        @ParameterizedTest
+        @EnumSource(names = {"BEING_PUBLISHED", "APPROVED"})
+        void approvedDraftIsNot(DraftState state) {
+            UUID draftId = draftFrom(PAGE);
+            setState(draftId, state);
+
+            expectProblem(delete("/v1/drafts/" + draftId, Roles.WRITE), 409, "Not deleted")
+                    .jsonPath("detail")
+                    .isEqualTo("A draft that has been approved cannot be deleted");
+
+            assertThat(draft(draftId).pages()).hasSize(1);
+        }
+
+        @Test
+        void draftWithPageStillToBeCheckedIsNot() {
+            UUID draftId = draftFrom(PAGE);
+            Check adding = askFor(OTHER_PAGE, draftId);
+
+            expectProblem(delete("/v1/drafts/" + draftId, Roles.WRITE), 409, "Not deleted")
+                    .jsonPath("detail")
+                    .isEqualTo("A page is still being checked for the draft");
+
+            worker.run();
+            assertThat(read(adding).draftId()).isEqualTo(draftId);
+        }
+
+        @Test
+        void draftApprovedAtTheSameMomentIsNot() throws Exception {
+            UUID draftId = draftFrom(PAGE);
+
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var deleting = transaction.execute(_ -> {
+                    jdbcClient
+                            .sql("update drafts set version = version + 1 where id = :id")
+                            .param("id", draftId)
+                            .update();
+                    var started = executor.submit(() -> delete("/v1/drafts/" + draftId, Roles.WRITE));
+                    waitUntilHeldUp();
+                    return started;
+                });
+
+                expectProblem(deleting.get(), 409, "Not deleted")
+                        .jsonPath("detail")
+                        .isEqualTo("The draft changed as it was being deleted");
+            }
+
+            assertThat(draft(draftId).pages()).hasSize(1);
+            assertThat(copyOfFirstPage(draftId)).contains("Growth Grant");
+        }
+
+        @Test
+        void answersToDraftDeletedMeanwhileAreRefused() throws Exception {
+            UUID draftId = draftFrom(PAGE);
+            int version = draft(draftId).version();
+
+            var answered = whileDeleting(
+                    draftId, () -> send(draftId, "{\"version\": %d, \"answers\": {}}".formatted(version)));
+
+            expectProblem(answered, 409, "Draft not changed");
+            assertThat(drafts.count()).isZero();
+        }
+
+        @Test
+        void draftDeletedWhileDraftsAreReadAgainDoesNotStopTheRest() throws Exception {
+            UUID draftId = draftFrom(PAGE);
+            UUID other = draftFrom(PAGE);
+
+            var again = whileDeleting(draftId, () -> readAgain(Roles.WRITE));
+
+            again.expectStatus()
+                    .isOk()
+                    .expectBody()
+                    .jsonPath("drafts")
+                    .isEqualTo(1)
+                    .jsonPath("leftAsTheyWere")
+                    .isEqualTo(0);
+            assertThat(drafts.findAll()).extracting("id").containsExactly(other);
+        }
+
+        // Deletes the draft once the request has read its checks and is waiting to read their pages.
+        private WebTestClient.ResponseSpec whileDeleting(UUID draftId, Callable<WebTestClient.ResponseSpec> request)
+                throws Exception {
+            try (var executor = Executors.newSingleThreadExecutor()) {
+                var started = transaction.execute(_ -> {
+                    jdbcClient
+                            .sql("lock table page_fetches in access exclusive mode")
+                            .update();
+                    var waiting = executor.submit(request);
+                    waitUntilHeldUp();
+                    UUID fetchId = jdbcClient
+                            .sql("delete from checks where draft_id = :id returning page_fetch_id")
+                            .param("id", draftId)
+                            .query(UUID.class)
+                            .single();
+                    jdbcClient
+                            .sql("delete from page_fetches where id = :id")
+                            .param("id", fetchId)
+                            .update();
+                    jdbcClient
+                            .sql("delete from drafts where id = :id")
+                            .param("id", draftId)
+                            .update();
+                    return waiting;
+                });
+                return started.get();
+            }
+        }
+
+        @Test
+        void checkOfPageThatWasReadGoesOnlyWithItsDraft() {
+            Check check = askFor(PAGE, null);
+            worker.run();
+
+            expectProblem(delete("/v1/checks/" + check.id(), Roles.WRITE), 409, "Not deleted");
+
+            assertThat(read(check).draftId()).isNotNull();
+        }
+
+        @Test
+        void pageThatCouldNotBeAddedIsDeletedWithoutItsDraft() {
+            UUID draftId = draftFrom(PAGE);
+            Check failed = askFor("https://funding.example/not-there", draftId);
+            worker.run();
+
+            delete("/v1/checks/" + failed.id(), Roles.WRITE).expectStatus().isNoContent();
+
+            assertThat(draft(draftId).pages()).hasSize(1);
+            assertThat(fetches.count()).isOne();
+        }
+
+        private WebTestClient.ResponseSpec delete(String path, String role) {
+            return webTestClient
+                    .delete()
+                    .uri(path)
+                    .headers(setAuthorisation(role))
+                    .exchange();
+        }
     }
 
     // Until another transaction is waiting for this one.

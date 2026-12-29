@@ -13,6 +13,7 @@ public abstract sealed class ApiException extends RuntimeException
                 DecisionNotAcceptedException,
                 DraftNotChangedException,
                 DraftNotFoundException,
+                NotDeletedException,
                 PageNotAddedException,
                 PersonNotGivenException,
                 TooManyChecksException {

@@ -328,6 +328,52 @@ class CheckResourceTest extends IntegrationTestBase {
         }
     }
 
+    @Nested
+    class Deleting {
+
+        @Test
+        void needsTheWriteRole() {
+            Check check = askFor(PAGE);
+            queue.fail(queue.startNext().orElseThrow(), CheckProblem.NOT_FOUND, null);
+
+            expectProblem(delete(check.id(), Roles.READ), 403, "Not allowed");
+
+            assertThat(repository.count()).isOne();
+        }
+
+        @Test
+        void checkWhosePageCouldNotBeReadIsDeleted(CapturedOutput output) {
+            Check check = askFor(PAGE);
+            Check other = askFor("https://funding.example/other");
+            queue.fail(queue.startNext().orElseThrow(), CheckProblem.NOT_FOUND, null);
+
+            delete(check.id(), Roles.WRITE).expectStatus().isNoContent();
+
+            assertThat(repository.findAll()).extracting("id").containsExactly(other.id());
+            assertThat(output.getAll()).contains("A check was deleted. Check: " + check.id());
+            expectProblem(delete(check.id(), Roles.WRITE), 404, "Check not found");
+        }
+
+        @Test
+        void checkThatHasNotEndedIsNot() {
+            Check check = askFor(PAGE);
+
+            expectProblem(delete(check.id(), Roles.WRITE), 409, "Not deleted");
+            queue.startNext().orElseThrow();
+            expectProblem(delete(check.id(), Roles.WRITE), 409, "Not deleted");
+
+            assertThat(read(check.id()).state()).isEqualTo(CheckState.BEING_CHECKED);
+        }
+
+        private WebTestClient.ResponseSpec delete(UUID id, String role) {
+            return webTestClient
+                    .delete()
+                    .uri(PATH + "/" + id)
+                    .headers(setAuthorisation(role))
+                    .exchange();
+        }
+    }
+
     private WebTestClient.ResponseSpec ask(@Nullable String address, @Nullable String person) {
         return ask(address, person, Roles.WRITE);
     }
