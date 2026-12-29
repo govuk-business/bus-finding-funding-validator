@@ -137,7 +137,7 @@ A check is one page that a member of staff has asked for. The Funding admin asks
 | ------- | ---- | ------------ |
 | `POST /v1/checks` | `FUNDING_VALIDATOR__RW` | Asks for a page to be checked. Answers at once with status 202 and the check |
 | `GET /v1/checks/{id}` | `FUNDING_VALIDATOR__RO` | One check, and how it is getting on |
-| `GET /v1/checks` | `FUNDING_VALIDATOR__RO` | The latest 100 checks, newest first |
+| `GET /v1/checks` | `FUNDING_VALIDATOR__RO` | The checks, newest first, 25 to a page. `page` says which page, from 1, and `search` finds part of an address or of a scheme's name |
 | `DELETE /v1/checks/{id}` | `FUNDING_VALIDATOR__RW` | [Deletes](#deleting) a check whose page could not be read |
 
 For example, on a laptop:
@@ -152,6 +152,7 @@ curl --request POST http://localhost:8081/v1/checks \
 - **The address** must be a secure web address. Any other is refused at once, with a reason that can be shown to the person. Where it leads is checked when the page is fetched.
 - **The same address** is not checked twice at once. If it is already waiting or being checked, the answer is that check, with status 200.
 - **The draft.** Once the page is read, it starts a new draft. To add it to a draft instead, such as a scheme's page on who can apply, send the draft's ID as `draftId`. See [Drafts](#drafts).
+- **The list** gives the checks on one page, with the total number of checks and of pages. `GET /v1/checks?search=growth&page=2` is the second page of those with "growth" in the page's address or in the name of the draft's scheme. Capital and small letters are the same. Each check has the scheme's name as `schemeName`, once there is one: what a person gave, or else the first name read from the pages.
 - **One person** can ask for 30 checks in an hour. After that the answer is status 429, and `Retry-After` says how long to wait.
 
 | State | What it means |

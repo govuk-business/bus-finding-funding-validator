@@ -304,27 +304,92 @@ class CheckResourceTest extends IntegrationTestBase {
             assertThat(ids).hasSize(1);
             assertThat(repository.count()).isOne();
         }
+    }
+
+    @Nested
+    class Listing {
 
         @Test
-        void latestHundredChecksAreListedNewestFirst() {
-            for (int i = 0; i <= CheckService.LONGEST_LIST; i++) {
+        void everyCheckIsOnOnePageOfTheListNewestFirst() {
+            int number = CheckService.PAGE_SIZE + 2;
+            for (int i = 0; i < number; i++) {
                 askFor(PAGE + i, "team-" + i % 5);
                 makeOlder(PAGE + i, Duration.ofMinutes(200 - i));
             }
 
-            var checks = get(PATH)
+            CheckList first = list("");
+            CheckList second = list("?page=2");
+
+            assertThat(first.checks()).hasSize(CheckService.PAGE_SIZE);
+            assertThat(first.checks().getFirst().address()).isEqualTo(PAGE + (number - 1));
+            assertThat(second.checks()).extracting(Check::address).containsExactly(PAGE + 1, PAGE + 0);
+            assertThat(List.of(first, second)).allSatisfy(page -> {
+                assertThat(page.total()).isEqualTo(number);
+                assertThat(page.pages()).isEqualTo(2);
+            });
+            assertThat(list("?page=3")).isEqualTo(new CheckList(List.of(), number, 2));
+        }
+
+        @Test
+        void searchFindsPartOfAnAddressWhateverTheCapitals() {
+            askFor("https://funding.example/Growth-Grant");
+            askFor("https://funding.example/loan_100%25");
+            askFor("https://other.example/loan");
+
+            assertThat(addresses("?search=GROWTH")).containsExactly("https://funding.example/Growth-Grant");
+            assertThat(addresses("?search= other.example ")).containsExactly("https://other.example/loan");
+            // These are looked for as they are, and do not stand for other characters.
+            assertThat(addresses("?search={search}", "_")).containsExactly("https://funding.example/loan_100%25");
+            assertThat(addresses("?search={search}", "%")).containsExactly("https://funding.example/loan_100%25");
+            assertThat(list("?search=nothing")).isEqualTo(new CheckList(List.of(), 0, 0));
+            assertThat(list("?search= ").total()).isEqualTo(3);
+        }
+
+        @Test
+        void searchKeepsToWhatItFindsOnEveryPage() {
+            for (int i = 0; i <= CheckService.PAGE_SIZE; i++) {
+                askFor(PAGE + i, "team-" + i % 5);
+            }
+            askFor("https://other.example/");
+
+            assertThat(list("?search=grant").total()).isEqualTo(CheckService.PAGE_SIZE + 1);
+            assertThat(list("?search=grant").pages()).isEqualTo(2);
+            assertThat(list("?search=grant&page=2").checks()).hasSize(1);
+            assertThat(list("?search=grant&page=2").total()).isEqualTo(CheckService.PAGE_SIZE + 1);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"page, 0", "page, -1", "page, two", "page, 99999999999", "page, 2147483647", "search, '\0'"})
+        void requestThatMakesNoSenseIsRefused(String name, String value) {
+            expectProblem(ask(PATH + "?" + name + "={value}", value), 400, "Bad request");
+        }
+
+        @Test
+        void lastPageThatCanBeAskedForIsEmpty() {
+            askFor(PAGE);
+
+            assertThat(list("?page=" + CheckService.LAST_PAGE)).isEqualTo(new CheckList(List.of(), 1, 1));
+        }
+
+        private WebTestClient.ResponseSpec ask(String address, Object... values) {
+            return webTestClient
+                    .get()
+                    .uri(address, values)
+                    .headers(setAuthorisation(Roles.READ))
+                    .exchange();
+        }
+
+        private CheckList list(String query, Object... values) {
+            return ask(PATH + query, values)
                     .expectStatus()
                     .isOk()
                     .expectBody(CheckList.class)
                     .returnResult()
-                    .getResponseBody()
-                    .checks();
+                    .getResponseBody();
+        }
 
-            assertThat(checks).hasSize(CheckService.LONGEST_LIST);
-            assertThat(checks.getFirst().address()).isEqualTo(PAGE + 100);
-            assertThat(checks.getFirst().requestedBy()).isEqualTo("team-0");
-            assertThat(checks.getLast().address()).isEqualTo(PAGE + 1);
-            assertThat(checks).extracting(Check::requestedAt).isSortedAccordingTo((a, b) -> b.compareTo(a));
+        private List<String> addresses(String query, Object... values) {
+            return list(query, values).checks().stream().map(Check::address).toList();
         }
     }
 

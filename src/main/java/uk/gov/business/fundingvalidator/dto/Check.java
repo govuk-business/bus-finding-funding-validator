@@ -52,4 +52,10 @@ public record Check(
         @Schema(
                 description = "Where that draft has got to, so that a list of checks shows what a person still has to "
                         + "decide. Given whenever `draftId` is.")
-        @Nullable DraftState draftState) {}
+        @Nullable DraftState draftState,
+
+        @Schema(
+                description = "The name of that draft's scheme: what a person gave, or else what was read from its "
+                        + "pages. Left out if there is no name yet.",
+                example = "Growth Grant")
+        @Nullable String schemeName) {}

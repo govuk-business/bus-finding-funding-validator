@@ -198,7 +198,7 @@ Authorization: Bearer {{token}}
     });
 %}
 
-### The latest checks, newest first
+### The first page of the checks, newest first
 GET {{baseUrl}}/v1/checks
 Authorization: Bearer {{token}}
 
@@ -206,6 +206,17 @@ Authorization: Bearer {{token}}
     client.test("The checks are listed", () => {
         client.assert(response.status === 200, "status " + response.status);
         client.assert(Array.isArray(response.body.checks), "no list");
+    });
+%}
+
+### Search the checks by part of an address or of a scheme's name
+GET {{baseUrl}}/v1/checks?search=grant&page=1
+Authorization: Bearer {{token}}
+
+> {%
+    client.test("The checks are searched", () => {
+        client.assert(response.status === 200, "status " + response.status);
+        client.assert(typeof response.body.total === "number", "no total");
     });
 %}
 
