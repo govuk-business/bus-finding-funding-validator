@@ -4,6 +4,11 @@ package uk.gov.business.fundingvalidator.aireading;
 public final class SwitchedOffAiReader implements AiReader {
 
     @Override
+    public String name() {
+        return "off";
+    }
+
+    @Override
     public boolean switchedOn() {
         return false;
     }

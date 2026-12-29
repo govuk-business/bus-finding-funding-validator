@@ -1331,8 +1331,8 @@ class DraftResourceTest extends IntegrationTestBase {
             worker.run();
             UUID other = draftFrom(PAGE);
             jdbcClient.sql("""
-                            insert into ai_readings (id, page_fetch_id, outcome, read_at, took_ms)
-                            select gen_random_uuid(), id, 'failed', now(), 1 from page_fetches where copy is not null""").update();
+                            insert into ai_readings (id, page_fetch_id, reader, outcome, read_at, took_ms)
+                            select gen_random_uuid(), id, 'made-up', 'failed', now(), 1 from page_fetches where copy is not null""").update();
             if (state != DraftState.WAITING_FOR_REVIEW) {
                 setState(draftId, state);
             }

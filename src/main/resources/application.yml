@@ -33,10 +33,18 @@ funding-validator:
     address: ${FUNDING_DATA_API_ADDRESS:}
     token: ${FUNDING_DATA_API_TOKEN:}
   ai-reader:
-    # Whether an AI reader reads each page as well as code, and suggests values for a person to check: "off" or
-    # "made-up". The made-up reader calls nothing, and is for trying the validator on a developer's computer. The
-    # reader that asks a model is not built yet.
+    # Whether an AI reader reads each page as well as code, and suggests values for a person to check: "off",
+    # "made-up" or "anthropic". The made-up reader calls nothing, and is for trying the validator on a developer's
+    # computer. "anthropic" sends the words of each page to a model, which costs money.
     kind: ${AI_READER:off}
+    # The longest to wait for a model, the most characters of a page to send, and the most to spend in a month, in US
+    # dollars.
+    time-limit: ${AI_READER_TIME_LIMIT:40s}
+    longest-page: ${AI_READER_LONGEST_PAGE:100000}
+    monthly-limit: ${AI_READER_MONTHLY_LIMIT:10}
+    # A secret. Without it, "anthropic" is the same as "off".
+    anthropic-key: ${ANTHROPIC_API_KEY:}
+    anthropic-model: ${ANTHROPIC_MODEL:claude-opus-5-5}
   checks:
     # How long after the validator starts it first looks for a check to do, and how long after each one ends.
     first-looked-for-after: 5s
@@ -66,6 +74,10 @@ spring:
       pool-name: funding-validator
       maximum-pool-size: ${DATABASE_POOL_SIZE:5}
       connection-timeout: 5000
+      data-source-properties:
+        # When the database refuses to save something, its details repeat what it refused, and the library that uses the
+        # database logs them. That could be words of a page or of an AI model's reply, so the details are left out.
+        logServerErrorDetail: false
 
   # The database is changed only by the migrations, never from the mapping classes, and a request holds a
   # database connection only while a service is working.

@@ -69,7 +69,7 @@ sequenceDiagram
 1. `service/CheckService` takes the request. It holds other changes to the `checks` table while it looks for the same address and counts the person's requests, so two requests at once cannot get past either rule.
 2. `service/CheckWorker` runs by itself, a moment after it last ended, and does at most one check. It is not in a transaction.
 3. `service/CheckQueue` gives it the next check, and records what came of it. Each is a short transaction.
-4. A check that is started is held for four minutes, which is longer than a page and its draft can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well. The made-up AI reader takes no time. A reader that asks a model must have a time limit that fits within the four minutes.
+4. A check that is started is held for four minutes, which is longer than a page and its draft can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well. An AI model is waited for 45 seconds at most, so that it fits within the four minutes.
 5. Each check has a version, so only the latest to start it can record what came of it.
 
 ## How a page is fetched
@@ -93,7 +93,7 @@ sequenceDiagram
 
 ## How the AI reader fits in
 
-The AI reader is a second reader of the same copy. It is switched off unless `AI_READER` says otherwise, and the reader that asks an AI model is not built yet ([FF-289](https://gov-uk.atlassian.net/browse/FF-289)). The README says what it is given, what it replies and what code checks.
+The AI reader is a second reader of the same copy. It is switched off unless `AI_READER` says otherwise. The README says what it is given, what it replies and what code checks.
 
 ```mermaid
 flowchart LR
@@ -108,11 +108,11 @@ flowchart LR
     builder --> draft["The draft,<br/>for a person to review"]
 ```
 
-1. `aireading/AiReader` is one interface with three versions: switched off, a made-up reader that calls nothing, and later the reader that asks a model. `config/AiReaderConfiguration` chooses one from the setting. Everything that is particular to a supplier will be in that third class.
-2. `service/AiReadingService` asks the reader once for each copy, when a page is checked, and saves what came of it in `ai_readings`. It is not in a transaction, as a call to a model can take a long time. It never stops a check: if the reader fails, that is saved, and the draft is built from what code read.
+1. `aireading/AiReader` is one interface with three versions: switched off, a made-up reader that calls nothing, and `AnthropicAiReader`, which asks a model from Anthropic. `config/AiReaderConfiguration` chooses one from the setting. Everything that is particular to the supplier is in that third class. The instructions and the format of the reply are in `AiInstructions`, for any model.
+2. `service/AiReadingService` asks the reader once for each copy, when a page is checked, and saves what came of it in `ai_readings`. It is not in a transaction, as a call to a model can take a long time. It never stops a check: if the page is not read, why is saved, and the draft is built from what code read. It sends nothing if the page is too long or the month's spending limit has been reached. What each call cost is saved in `ai_calls`.
 3. The reply is saved as the reader gave it. Each time a draft is built, `aireading/AiReplyCheck` checks the saved reply against the words of the copy and the funding data API's list of sectors as it is now. Only what passes reaches the draft. The words for a value must be on the page as whole words, as part of a word or a number can say something else.
 4. `draft/DraftBuilder` adds what stands after what code read. A clear value is left as it is. Anything else that gets a suggestion is `unclear`, or stays `for-person-to-decide`. A suggestion does not count as a value that a scheme must have. The draft also says, for each page, what kind of page it is and whether the reading happened.
-5. While the reader is switched off, nothing is sent, nothing is saved, and nothing saved earlier is used. A draft is exactly as it was before there was an AI reader. What was saved stays in `ai_readings`, and is used again if the reader is switched back on.
+5. While the reader is switched off, nothing is sent, nothing is saved, and nothing saved earlier is used. A draft is exactly as it was before there was an AI reader. What was saved stays in `ai_readings`, and is used again if the reader is switched back on. The same goes for a change of reader or model: a draft uses only what the one that is set has read.
 
 ## How a draft is built
 
@@ -202,6 +202,8 @@ sequenceDiagram
 | The AI reader is asked once for each copy, and its reply is kept as it was given | A draft is built again many times, sometimes while a person waits, and asking again would cost time and money and could change the draft in front of them. The reply as given shows what a model said, so results can be measured later. Checking it each time a draft is built uses the rules and the list of sectors as they are now |
 | Switching the AI reader off also takes what it suggested out of drafts, the next time each is built | If a model starts to suggest badly, one setting must be enough to take its suggestions away from the people reviewing, with no change to the database. The replies stay saved, so switching it back on costs nothing |
 | The AI reader is switched off unless a setting says otherwise, and a setting that is not known stops the validator starting | There is no approved route to an AI model yet. A mistake in the setting should not be taken for switched off, or for switched on |
+| What each call to a model cost is kept apart from the reading | A reading is deleted with its draft. If its cost went too, deleting drafts would raise the monthly limit without anyone meaning it to |
+| A call to a model that fails is not made again | A check has only so long to finish. A person can check the page again, and the draft says why it was not read |
 | What the AI reader replied is removed with the copy of its page | The reply has sentences of the page in it, so it is kept no longer than the copy. The record that a call was made, and its size, stays |
 | A draft is saved as one JSON document, not a table of values | It is built again whole whenever a page is added or a rule changes, and is read whole. Its shape follows the API's, which is expected to change in January |
 | Drafts, their text and the copies of their pages are kept for now | How long to keep them is not agreed yet. Removing them on a guess made the validator harder to follow, as a draft without its copies cannot be built again. The team will decide with data protection colleagues |

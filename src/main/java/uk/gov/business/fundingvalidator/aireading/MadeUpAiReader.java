@@ -34,13 +34,18 @@ public final class MadeUpAiReader implements AiReader {
     private static final Pattern ANY_SECTOR = pattern("\\b(all|any) sectors?\\b");
 
     @Override
+    public String name() {
+        return MODEL;
+    }
+
+    @Override
     public AiAnswer read(AiRequest request) {
         // A line too long to be the words for a value is not read. Part of one would not pass the checks.
         List<String> lines = request.text()
                 .lines()
                 .filter(line -> line.length() <= AiReplyCheck.LONGEST_SENTENCE)
                 .toList();
-        return new AiAnswer(reply(lines, request.sectors()), MODEL, INSTRUCTIONS_VERSION, 0, 0);
+        return new AiAnswer(reply(lines, request.sectors()), MODEL, INSTRUCTIONS_VERSION, 0, 0, 0);
     }
 
     private static AiReply reply(List<String> lines, List<Sector> sectors) {

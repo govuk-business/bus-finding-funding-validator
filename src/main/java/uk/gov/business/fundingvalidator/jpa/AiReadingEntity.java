@@ -25,6 +25,9 @@ public class AiReadingEntity implements Persistable<UUID> {
     private UUID id;
 
     private UUID pageFetchId;
+    // The reader that was asked, by its name.
+    private String reader;
+
     private String outcome;
     private Instant readAt;
     private int tookMs;
@@ -44,17 +47,19 @@ public class AiReadingEntity implements Persistable<UUID> {
     /** For the mapping library, which makes an empty one and fills it in. */
     protected AiReadingEntity() {}
 
-    private AiReadingEntity(UUID pageFetchId, AiOutcome outcome, Instant readAt, long tookMs) {
+    private AiReadingEntity(UUID pageFetchId, String reader, AiOutcome outcome, Instant readAt, long tookMs) {
         this.id = UUID.randomUUID();
         this.pageFetchId = pageFetchId;
+        this.reader = reader;
         this.outcome = outcome.code();
         this.readAt = readAt;
         this.tookMs = Math.clamp(tookMs, 0, Integer.MAX_VALUE);
     }
 
     /** A page that was read. */
-    public static AiReadingEntity read(UUID pageFetchId, AiAnswer answer, String reply, Instant readAt, long tookMs) {
-        var reading = new AiReadingEntity(pageFetchId, AiOutcome.READ, readAt, tookMs);
+    public static AiReadingEntity read(
+            UUID pageFetchId, String reader, AiAnswer answer, String reply, Instant readAt, long tookMs) {
+        var reading = new AiReadingEntity(pageFetchId, reader, AiOutcome.READ, readAt, tookMs);
         reading.model = answer.model();
         reading.instructionsVersion = answer.instructionsVersion();
         reading.requestSize = Math.max(0, answer.requestSize());
@@ -63,9 +68,9 @@ public class AiReadingEntity implements Persistable<UUID> {
         return reading;
     }
 
-    /** A page that the reader could not read. */
-    public static AiReadingEntity failed(UUID pageFetchId, Instant readAt, long tookMs) {
-        return new AiReadingEntity(pageFetchId, AiOutcome.FAILED, readAt, tookMs);
+    /** A page that was not read, and why. */
+    public static AiReadingEntity notRead(UUID pageFetchId, String reader, AiOutcome why, Instant readAt, long tookMs) {
+        return new AiReadingEntity(pageFetchId, reader, why, readAt, tookMs);
     }
 
     @Override
@@ -82,6 +87,11 @@ public class AiReadingEntity implements Persistable<UUID> {
 
     public UUID getPageFetchId() {
         return pageFetchId;
+    }
+
+    /** The reader that was asked. What read the page can have another name: see {@link #getModel()}. */
+    public String getReader() {
+        return reader;
     }
 
     public AiOutcome getOutcome() {

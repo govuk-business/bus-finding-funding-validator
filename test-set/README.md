@@ -1,6 +1,6 @@
 # Test set for the AI reader
 
-What the validator's [AI reader](../README.md#the-ai-reader) will be measured against before it is switched on: pages, and the right answers for them. It covers the three data items the AI reader suggests: the amount, the areas and the sectors. The work is planned in [FF-287](https://gov-uk.atlassian.net/browse/FF-287), and the measuring itself in [FF-291](https://gov-uk.atlassian.net/browse/FF-291). Nothing here calls an AI model.
+What the validator's [AI reader](../README.md#the-ai-reader) will be measured against before it is switched on: pages, and the right answers for them. It covers the three data items the AI reader suggests: the amount, the areas and the sectors. The work is planned in [FF-287](https://gov-uk.atlassian.net/browse/FF-287), and the measuring itself in [FF-291](https://gov-uk.atlassian.net/browse/FF-291). Nothing here calls an AI model. `scripts/read-with-ai.sh` can send these pages to one by hand.
 
 | File | What it holds |
 | ---- | ------------- |

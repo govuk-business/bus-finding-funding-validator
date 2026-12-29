@@ -56,7 +56,8 @@ class OpenApiDocsTest extends IntegrationTestBase {
                 .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"")
                 .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"")
                 // What the AI reader says of a page, and of a data item on it.
-                .contains("\"read\",\"failed\"")
+                .contains("\"read\",\"took-too-long\",\"busy\",\"declined\",\"cut-short\",\"page-too-long\","
+                        + "\"monthly-limit-reached\",\"failed\"")
                 .contains("\"one-scheme\",\"several-schemes\",\"not-funding\"")
                 .contains("\"given\",\"no-limit\",\"not-said\"");
         // It is left out of a draft unless the AI reader was asked to read one of its pages.

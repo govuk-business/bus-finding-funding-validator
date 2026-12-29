@@ -133,7 +133,7 @@ public record DraftContent(
      *
      * @param address the page
      * @param fetchedAt when the page was fetched
-     * @param outcome {@code read}, or {@code failed} if the AI reading did not happen
+     * @param outcome {@code read}, or why the AI reading did not happen
      * @param readAt when the reader was asked
      * @param model what read the page. Null if it was not read
      * @param pageKind what the page is about. Only a page about one scheme gives suggestions. Null if it was not read
