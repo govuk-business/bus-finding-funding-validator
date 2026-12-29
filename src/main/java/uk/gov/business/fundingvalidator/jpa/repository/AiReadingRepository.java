@@ -11,9 +11,9 @@ import uk.gov.business.fundingvalidator.jpa.AiReadingEntity;
 
 public interface AiReadingRepository extends JpaRepository<AiReadingEntity, UUID> {
 
-    boolean existsByPageFetchId(UUID pageFetchId);
+    boolean existsByPageFetchIdAndReader(UUID pageFetchId, String reader);
 
-    List<AiReadingEntity> findByPageFetchIdIn(Collection<UUID> pageFetchIds);
+    List<AiReadingEntity> findByPageFetchIdInAndReader(Collection<UUID> pageFetchIds, String reader);
 
     /** Deletes what the AI reader replied about these copies, without reading it first. */
     @Modifying

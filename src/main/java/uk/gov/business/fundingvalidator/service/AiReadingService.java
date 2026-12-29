@@ -2,7 +2,10 @@ package uk.gov.business.fundingvalidator.service;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -13,15 +16,19 @@ import org.springframework.stereotype.Service;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.aireading.AiAnswer;
+import uk.gov.business.fundingvalidator.aireading.AiNotReadException;
 import uk.gov.business.fundingvalidator.aireading.AiReader;
 import uk.gov.business.fundingvalidator.aireading.AiReply;
 import uk.gov.business.fundingvalidator.aireading.AiReplyCheck;
 import uk.gov.business.fundingvalidator.aireading.AiRequest;
+import uk.gov.business.fundingvalidator.config.AiReaderProperties;
 import uk.gov.business.fundingvalidator.constants.AiOutcome;
 import uk.gov.business.fundingvalidator.draft.DraftBuilder;
 import uk.gov.business.fundingvalidator.fundingdata.FundingData;
+import uk.gov.business.fundingvalidator.jpa.AiCallEntity;
 import uk.gov.business.fundingvalidator.jpa.AiReadingEntity;
 import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
+import uk.gov.business.fundingvalidator.jpa.repository.AiCallRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.AiReadingRepository;
 import uk.gov.business.fundingvalidator.reading.PageText;
 
@@ -38,12 +45,21 @@ public class AiReadingService {
     private static final Logger log = LoggerFactory.getLogger(AiReadingService.class);
 
     private final AiReader reader;
+    private final AiReaderProperties properties;
     private final AiReadingRepository repository;
+    private final AiCallRepository calls;
     private final JsonMapper jsonMapper;
 
-    public AiReadingService(AiReader reader, AiReadingRepository repository, JsonMapper jsonMapper) {
+    public AiReadingService(
+            AiReader reader,
+            AiReaderProperties properties,
+            AiReadingRepository repository,
+            AiCallRepository calls,
+            JsonMapper jsonMapper) {
         this.reader = reader;
+        this.properties = properties;
         this.repository = repository;
+        this.calls = calls;
         this.jsonMapper = jsonMapper;
     }
 
@@ -59,7 +75,7 @@ public class AiReadingService {
         }
         try {
             String copy = fetch.getCopy();
-            if (copy == null || repository.existsByPageFetchId(fetch.getId())) {
+            if (copy == null || repository.existsByPageFetchIdAndReader(fetch.getId(), reader.name())) {
                 return;
             }
             var request = new AiRequest(PageText.of(copy), data.sectors());
@@ -70,29 +86,89 @@ public class AiReadingService {
             long started = System.nanoTime();
             AiAnswer answer;
             try {
-                answer = reader.read(request);
+                answer = ask(request);
+            } catch (AiNotReadException e) {
+                log.warn(
+                        "The AI reader did not read a page. Page fetch: {}, outcome: {}. {}",
+                        fetch.getId(),
+                        e.why().code(),
+                        e.getMessage());
+                recordCost(readAt, e.costMicrodollars());
+                repository.save(
+                        AiReadingEntity.notRead(fetch.getId(), reader.name(), e.why(), readAt, tookMs(started)));
+                return;
             } catch (RuntimeException e) {
-                log.error("The AI reader could not read a page. Page fetch: {}", fetch.getId(), e);
-                repository.save(AiReadingEntity.failed(fetch.getId(), readAt, tookMs(started)));
+                log.error(
+                        "The AI reader could not read a page. Page fetch: {}, error: {}",
+                        fetch.getId(),
+                        withoutItsMessage(e));
+                repository.save(AiReadingEntity.notRead(
+                        fetch.getId(), reader.name(), AiOutcome.FAILED, readAt, tookMs(started)));
                 return;
             }
+            recordCost(readAt, answer.costMicrodollars());
             long tookMs = tookMs(started);
             AiReadingEntity reading = repository.save(AiReadingEntity.read(
-                    fetch.getId(), answer, jsonMapper.writeValueAsString(answer.reply()), readAt, tookMs));
+                    fetch.getId(),
+                    reader.name(),
+                    answer,
+                    jsonMapper.writeValueAsString(answer.reply()),
+                    readAt,
+                    tookMs));
             // Nothing of the page or the reply is logged. The record has them.
             log.info(
                     "The AI reader read a page. Record: {}, page fetch: {}, model: {}, instructions: {}, took: {} ms, "
-                            + "request size: {}, reply size: {}",
+                            + "request size: {}, reply size: {}, cost: {} millionths of a dollar",
                     reading.getId(),
                     fetch.getId(),
                     reading.getModel(),
                     reading.getInstructionsVersion(),
                     tookMs,
                     reading.getRequestSize(),
-                    reading.getReplySize());
+                    reading.getReplySize(),
+                    answer.costMicrodollars());
         } catch (RuntimeException e) {
             // Not thrown again, so that the check goes on without it.
-            log.error("What the AI reader made of a page could not be kept. Page fetch: {}", fetch.getId(), e);
+            log.error(
+                    "What the AI reader made of a page could not be kept. Page fetch: {}, error: {}",
+                    fetch.getId(),
+                    withoutItsMessage(e));
+        }
+    }
+
+    // An error's message can have words of the page or the reply in it: the database, for one, repeats what it would
+    // not
+    // save. So only the kind of error and where it came from are logged.
+    private static String withoutItsMessage(RuntimeException e) {
+        StackTraceElement[] trace = e.getStackTrace();
+        return e.getClass().getName() + " at " + (trace.length == 0 ? "an unknown place" : trace[0]);
+    }
+
+    // The page is not sent if it is too long, or if the month's limit has been reached. Checks are done one at a time,
+    // so the most that can be spent over the limit is the cost of one call.
+    private AiAnswer ask(AiRequest request) {
+        int length = request.text().length();
+        if (length > properties.longestPage()) {
+            throw new AiNotReadException(
+                    AiOutcome.PAGE_TOO_LONG,
+                    "It has %d characters, and the most is %d".formatted(length, properties.longestPage()),
+                    0);
+        }
+        // By the month in UTC, as suppliers count it.
+        Instant monthStarted = OffsetDateTime.now(ZoneOffset.UTC)
+                .with(TemporalAdjusters.firstDayOfMonth())
+                .truncatedTo(ChronoUnit.DAYS)
+                .toInstant();
+        if (calls.costSince(monthStarted) >= properties.monthlyLimitMicrodollars()) {
+            throw new AiNotReadException(AiOutcome.MONTHLY_LIMIT_REACHED, "No more calls are made until next month", 0);
+        }
+        return reader.read(request);
+    }
+
+    // Kept apart from the reading, which is deleted with its draft. What was spent has still been spent.
+    private void recordCost(Instant calledAt, long costMicrodollars) {
+        if (costMicrodollars > 0) {
+            calls.save(new AiCallEntity(calledAt, reader.name(), costMicrodollars));
         }
     }
 
@@ -102,7 +178,7 @@ public class AiReadingService {
      *
      * <p>While the reader is switched off there are none, so that switching it off takes what it suggested out of each
      * draft the next time the draft is built. What was saved is kept, and is used again if the reader is switched back
-     * on.
+     * on. The same goes for changing to another reader or model: only what the one that is set has read is here.
      */
     public Map<UUID, DraftBuilder.AiRead> savedFor(Collection<PageFetchEntity> fetches, FundingData data) {
         if (!reader.switchedOn()) {
@@ -111,7 +187,7 @@ public class AiReadingService {
         Map<UUID, PageFetchEntity> byId = new HashMap<>();
         fetches.forEach(fetch -> byId.put(fetch.getId(), fetch));
         var saved = new HashMap<UUID, DraftBuilder.AiRead>();
-        for (AiReadingEntity reading : repository.findByPageFetchIdIn(byId.keySet())) {
+        for (AiReadingEntity reading : repository.findByPageFetchIdInAndReader(byId.keySet(), reader.name())) {
             PageFetchEntity fetch = byId.get(reading.getPageFetchId());
             if (fetch != null) {
                 saved.put(fetch.getId(), saved(reading, fetch, data));
@@ -144,7 +220,8 @@ public class AiReadingService {
                 log.error("A reply the AI reader gave could not be read back. Record: {}", reading.getId());
             }
         }
-        return new DraftBuilder.AiRead(AiOutcome.FAILED, fetch.getFetchedAt(), reading.getReadAt(), null, null);
+        AiOutcome why = reading.getOutcome() == AiOutcome.READ ? AiOutcome.FAILED : reading.getOutcome();
+        return new DraftBuilder.AiRead(why, fetch.getFetchedAt(), reading.getReadAt(), null, null);
     }
 
     private static long tookMs(long started) {

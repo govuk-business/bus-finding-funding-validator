@@ -33,6 +33,8 @@ dependencies {
   implementation 'org.jsoup:jsoup:1.24.1'
   // Reads a site's robots.txt, its rules for automated reading.
   implementation 'com.github.crawler-commons:crawler-commons:1.6'
+  // Asks a model from Anthropic to read a page, for the AI reader.
+  implementation 'com.anthropic:anthropic-java:3.27.0'
   // Marks which values can be null. The specification uses the same marks to say which properties can be left out.
   implementation 'org.jspecify:jspecify'
 
@@ -69,10 +71,19 @@ spotless {
 
 tasks.withType(Test).configureEach {
   useJUnitPlatform()
+  // Asks the library that calls the AI model to log what it sends, so that a test can prove the reader does not let it.
+  environment 'ANTHROPIC_LOG', 'debug'
   testLogging {
     events 'passed', 'skipped', 'failed'
     exceptionFormat = TestExceptionFormat.FULL
   }
+}
+
+// Asks a real AI model to read pages from files, and prints what stands. It costs money, so it is never part of the build
+// or the tests. Run it with scripts/read-with-ai.sh.
+tasks.register('readWithAi', JavaExec) {
+  mainClass = 'uk.gov.business.fundingvalidator.aireading.ReadWithAi'
+  classpath = sourceSets.test.runtimeClasspath
 }
 
 // Only the runnable jar is built, named without a version so the Dockerfile

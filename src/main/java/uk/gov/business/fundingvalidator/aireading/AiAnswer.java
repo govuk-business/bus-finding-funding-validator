@@ -8,5 +8,12 @@ package uk.gov.business.fundingvalidator.aireading;
  * @param instructionsVersion which version of the instructions it was given
  * @param requestSize the size of what was sent, in tokens as the model counts them
  * @param replySize the size of what came back, counted the same way
+ * @param costMicrodollars what it cost, in millionths of a US dollar, which is how suppliers price it
  */
-public record AiAnswer(AiReply reply, String model, String instructionsVersion, int requestSize, int replySize) {}
+public record AiAnswer(
+        AiReply reply,
+        String model,
+        String instructionsVersion,
+        int requestSize,
+        int replySize,
+        long costMicrodollars) {}

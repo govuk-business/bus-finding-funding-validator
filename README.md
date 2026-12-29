@@ -47,7 +47,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `src/main/resources/application.yml` | Every setting, with the environment variable it comes from |
 | `src/test` | The tests |
 | `test-set/` | What the [AI reader](#the-ai-reader) is to be measured against: the published schemes, and made-up pages with their right answers. See its [README](test-set/README.md) |
-| `scripts/` | Make a key pair, show its fingerprint, issue a token, get a token for yourself, deploy to Heroku, give the Funding admin its token there |
+| `scripts/` | Send a page to an AI model by hand, make a key pair, show its fingerprint, issue a token, get a token for yourself, deploy to Heroku, give the Funding admin its token there |
 | `http/` | Saved requests for IntelliJ's HTTP Client, which check their own answers |
 | `Dockerfile`, `compose.yaml` | The container images, and a local database |
 
@@ -251,13 +251,15 @@ If the site's layout changes, its rules find nothing and the general rules still
 
 A second reader, beside the code. It reads the words of one page that the validator already holds, and suggests values for a person to check. It fetches nothing, follows no links and decides nothing. The work is planned in [FF-228](https://gov-uk.atlassian.net/browse/FF-228).
 
-It is switched off unless `AI_READER` says otherwise. There are three readers behind one interface, `aireading/AiReader`:
+It is switched off unless `AI_READER` says otherwise, and stays off on Heroku until there is an approved route to a model ([FF-286](https://gov-uk.atlassian.net/browse/FF-286)). There are three readers behind one interface, `aireading/AiReader`:
 
 | `AI_READER` | Reader | What it does |
 | ----------- | ------ | ------------ |
 | `off`, or not set | `SwitchedOffAiReader` | Nothing is sent, nothing is saved, and nothing saved earlier is used. A draft is exactly as it was before there was an AI reader |
 | `made-up` | `MadeUpAiReader` | Calls nothing. It reads with a few fixed rules, for tests and for trying the validator on a developer's computer. What it suggests is often wrong, and it is recorded as the model `made-up` |
-| Not built yet | The reader that asks an AI model | [FF-289](https://gov-uk.atlassian.net/browse/FF-289) |
+| `anthropic` | `AnthropicAiReader` | Sends the words of the page to a model from Anthropic, through Anthropic's own Java library. It costs money. Without `ANTHROPIC_API_KEY` it is off, and the log says so |
+
+Everything particular to a supplier is in its own reader. The instructions and the format of the reply are in `aireading/AiInstructions`, and are the same for any model. Change its version with any change to them.
 
 **What it is given.** The words of the page as code reads them (`reading/PageText`), so not its menus or its footer, and the funding data API's list of sectors. The list of areas is not sent, as code matches the names of places.
 
@@ -293,9 +295,51 @@ A value read by AI is never `clear`. Its evidence has `readBy` of `ai`, where wh
 **What is kept.** Each reply is saved in `ai_readings` with the copy it was read from: the reply as it was given, the model's name, the version of the instructions, the time taken, and the size of the request and of the reply.
 
 - The reader is asked once for each copy, when the page is checked. Building a draft again uses the saved reply, checked again against the copy, and asks the reader nothing. A page with no words of its own is not sent.
-- If the reader fails, the check goes on. The draft is built from what code read, and says that the AI reading did not happen.
+- If the page is not read, the check goes on. The draft is built from what code read, and its `aiReadings` says why: see [When a page is not read](#when-a-page-is-not-read).
+- A reply is saved under the reader that was asked, which for a model is the model's name. A draft uses only what the reader that is set has read. So after a change of reader or model, what the last one suggested is not in a draft the next time it is built. To have the new one read a page, check the page again.
 - Switching the reader off stops pages being sent, and takes what it suggested out of each draft the next time the draft is built. `POST /v1/drafts/read-again` does that for every draft that is waiting for review. What was saved is kept, so switching the reader back on brings the suggestions back and asks it nothing.
 - When the copy of a page is removed, the reply is removed with it, as it has sentences of the page in it. The rest of the record is kept.
+
+### When a page is not read
+
+| `outcome` | What happened |
+| --------- | ------------- |
+| `took-too-long` | The model did not answer within `AI_READER_TIME_LIMIT` |
+| `busy` | The supplier would not take the request just then |
+| `declined` | The model would not read the page |
+| `cut-short` | The reply was too long to finish |
+| `page-too-long` | The page is longer than `AI_READER_LONGEST_PAGE`. It was not sent |
+| `monthly-limit-reached` | `AI_READER_MONTHLY_LIMIT` had been spent. The page was not sent |
+| `failed` | Anything else, such as a key that is wrong. The log says what |
+
+A call is not made again. To try again, check the page again.
+
+### What it costs
+
+The cost of each call is worked out from the supplier's prices, which are in `AnthropicAiReader`, and saved in `ai_calls`. When the total for the month, in UTC, reaches `AI_READER_MONTHLY_LIMIT`, no more calls are made until the next month. Checks are done one at a time, so the most that can be spent over the limit is the cost of one call. A call that took too long is counted as the most it could have cost, as nothing says what was charged. Deleting a draft does not take away what was spent on it.
+
+The limit is the validator's own count. Set a limit on the supplier's account as well.
+
+### Try a model on a laptop
+
+Use a key made only for the validator, in a workspace with a spending limit. Never put it in a file in this repository.
+
+To send one page or more by hand, and print what stands with the cost:
+
+```sh
+scripts/read-with-ai.sh test-set/made-up/total-and-share.html
+```
+
+It asks for the key and does not show it. For a [made-up page](test-set/README.md#the-made-up-pages) it prints the right answer as well. What it spends does not count towards the validator's monthly limit.
+
+To have the validator use it, set the key in the terminal the validator is started from:
+
+```sh
+read -s ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
+export AI_READER=anthropic
+```
+
+The words of every page that is checked are then sent to Anthropic. Whether that is allowed for pages from outside sites is one of the questions in FF-286.
 
 To read one more data item, add a part to `AiReply`, its check to `AiReplyCheck` and its line to `DraftBuilder`, each by name and with tests.
 
@@ -442,7 +486,12 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
 | `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
-| `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. The validator does not start with any other value. Leave it unset on Heroku, as what the made-up reader suggests does not come from a model |
+| `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` chooses the one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |
+| `ANTHROPIC_API_KEY` | The key for `AI_READER=anthropic`, which is off without it. It is never logged. On its own it switches nothing on |
+| `ANTHROPIC_MODEL` | The model to ask: `claude-opus-5-5` unless set. The validator does not start with a model whose price it does not know. Check how long the supplier keeps what it is sent before choosing another: `claude-opus-5-6` needs it to be kept for 30 days |
+| `AI_READER_TIME_LIMIT` | The longest to wait for a model: `40s` unless set, and `45s` at most, as a check has only so long to finish |
+| `AI_READER_LONGEST_PAGE` | The most characters of a page that are sent: 100000 unless set, and 150000 at most. A longer page is not sent |
+| `AI_READER_MONTHLY_LIMIT` | The most to spend on a model in a month, in US dollars: 10 unless set. See [What it costs](#what-it-costs) |
 | `DATABASE_URL` | The database, in the form Heroku provides: `postgres://user:password@host:port/name` |
 | `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, `DATABASE_USERNAME`, `DATABASE_PASSWORD` | The database, as separate settings. Not needed when `DATABASE_URL` is set. Unset, they are the local database in `compose.yaml` |
 | `DATABASE_SSL_MODE` | `require` unless set, so the connection to the database is encrypted. The local database uses `disable` |
@@ -488,6 +537,7 @@ The validator has a database of its own, which no other service reads or writes.
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
 | `drafts` | Each draft, what was built from its pages, as JSON, and what a person decided. A check's `draft_id` says which draft its page is in |
 | `ai_readings` | What came of asking the AI reader to read the copy of a page, with its reply. There are none while the AI reader is switched off |
+| `ai_calls` | What each call to an AI model cost, for the monthly limit. It says nothing of the page |
 
 Migrations run in the release step, not when the service starts. With the `dev` profile they run at start-up.
 
