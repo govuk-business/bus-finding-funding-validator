@@ -1,0 +1,794 @@
+{
+  "schemes": [
+    {
+      "id": "365_finance_revu",
+      "name": "Revenue-Based Finance",
+      "url": "https://www.365finance.co.uk/revenue-based-finance/",
+      "amount": {
+        "min": 10000,
+        "max": 500000
+      },
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "apprenticeship_funding_england",
+      "name": "Apprenticeship Funding",
+      "url": "https://www.gov.uk/government/publications/apprenticeship-funding/apprenticeship-funding",
+      "amount": {
+        "min": 1500,
+        "max": 27000
+      },
+      "areas": {
+        "countries": [
+          "England"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "art_business_loans",
+      "name": "ART Business Loans",
+      "url": "https://artbusinessloans.co.uk/",
+      "amount": {
+        "min": 10000,
+        "max": 250000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000025",
+          "E08000026",
+          "E08000027",
+          "E08000028",
+          "E08000029",
+          "E08000030",
+          "E08000031"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "arts_council_music_growth_fund",
+      "name": "Music Growth Fund",
+      "url": "https://www.artscouncil.org.uk/music-growth-package/music-growth-fund-general-guidance",
+      "amount": {
+        "min": 1000,
+        "max": 100000
+      },
+      "areas": null,
+      "sectors": [
+        "arts-leisure"
+      ]
+    },
+    {
+      "id": "arts_council_national_lottery_project_grants",
+      "name": "National Lottery Project Grants",
+      "url": "https://www.artscouncil.org.uk/ProjectGrants/national-lottery-project-grants-guidance-library",
+      "amount": {
+        "min": 1000,
+        "max": 100000
+      },
+      "areas": {
+        "countries": [
+          "England"
+        ]
+      },
+      "sectors": [
+        "arts-leisure"
+      ]
+    },
+    {
+      "id": "arts_culture_impact_fund",
+      "name": "Arts & Culture Impact Fund",
+      "url": "https://figurative.org.uk/fund/arts-culture-impact-fund/",
+      "amount": {
+        "min": 150000,
+        "max": 1000000
+      },
+      "areas": null,
+      "sectors": [
+        "arts-leisure",
+        "other"
+      ]
+    },
+    {
+      "id": "bef_momentum_loan",
+      "name": "Momentum Loan",
+      "url": "https://www.befund.org/business-loans/momentum-loan/",
+      "amount": {
+        "max": 250000
+      },
+      "areas": {
+        "regions": [
+          "North East",
+          "Yorkshire and The Humber"
+        ],
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "bef_start_up_loan",
+      "name": "Start Up Loan",
+      "url": "https://www.befund.org/business-loans/start-up-loan/",
+      "amount": {
+        "min": 500,
+        "max": 25000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "bic_innovation_grant_sunderland",
+      "name": "BIC Innovation Grant Sunderland",
+      "url": "https://www.ne-bic.co.uk/innovation/",
+      "amount": {
+        "min": 2000,
+        "max": 10000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000024"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "big_issue_invest_impact_loans_england",
+      "name": "Impact Loans England",
+      "url": "https://www.bigissue.com/invest/impact-loans-england/",
+      "amount": {
+        "min": 20000,
+        "max": 400000
+      },
+      "areas": {
+        "countries": [
+          "England"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "birmingham-city-council-brum-breathes-financial-incentives",
+      "name": "Brum Breathes Financial Incentives",
+      "url": "https://www.brumbreathes.co.uk/homepage/7/financial-incentives",
+      "amount": {
+        "max": 180000
+      },
+      "areas": {
+        "countries": [
+          "England"
+        ],
+        "regions": [
+          "West Midlands"
+        ],
+        "localAuthorities": [
+          "E08000025"
+        ]
+      },
+      "sectors": [
+        "agriculture",
+        "construction",
+        "education",
+        "financial-insurance",
+        "health-social-care"
+      ]
+    },
+    {
+      "id": "boiler_upgrade_scheme",
+      "name": "Boiler Upgrade Scheme",
+      "url": "https://www.gov.uk/apply-boiler-upgrade-scheme",
+      "amount": {
+        "min": 2500,
+        "max": 9000
+      },
+      "areas": {
+        "countries": [
+          "England",
+          "Wales"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "derbyshire_accelerator_growth_voucher",
+      "name": "Derbyshire Accelerator Growth Voucher",
+      "url": "https://nolimits.ukri.org/opportunity/derbyshire-accelerator",
+      "amount": {
+        "max": 2000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E07000032",
+          "E07000033",
+          "E07000034",
+          "E07000035",
+          "E07000036",
+          "E07000037",
+          "E07000038",
+          "E07000039"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "essex_community_foundation_grants",
+      "name": "Essex Community Foundation Grants Programme",
+      "url": "https://www.essexcommunityfoundation.org.uk/applying-for-support/help-and-guidance-for-applicants/",
+      "amount": {
+        "min": 5000,
+        "max": 7000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000033",
+          "E06000034",
+          "E07000061",
+          "E07000062",
+          "E07000063",
+          "E07000064",
+          "E07000065"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "export_working_capital_scheme",
+      "name": "Export Working Capital Scheme",
+      "url": "https://www.gov.uk/guidance/export-working-capital-scheme-overview-and-how-to-apply",
+      "amount": null,
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "figurative_theatre_tax_relief_cashflow_loans",
+      "name": "Theatre Tax Relief Cashflow Loans",
+      "url": "https://figurative.org.uk/fund/theatre-tax-relief-cash-flow-loans/",
+      "amount": {
+        "min": 100000,
+        "max": 500000
+      },
+      "areas": null,
+      "sectors": [
+        "arts-leisure",
+        "other"
+      ]
+    },
+    {
+      "id": "finance_for_enterprise_enterprise_loan",
+      "name": "Enterprise Loans",
+      "url": "https://finance-for-enterprise.co.uk/enterprise-loans/",
+      "amount": {
+        "min": 25001,
+        "max": 250000
+      },
+      "areas": {
+        "regions": [
+          "North East",
+          "Yorkshire and The Humber"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "finance_yorkshire_business_loans",
+      "name": "Finance Yorkshire Business Loans",
+      "url": "https://www.finance-yorkshire.com/funding/business-loans",
+      "amount": {
+        "min": 25000,
+        "max": 250000
+      },
+      "areas": {
+        "regions": [
+          "Yorkshire and The Humber"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "funding_circle_business_loan",
+      "name": "Funding Circle Business Loan",
+      "url": "https://www.fundingcircle.com/uk/small-business-loans/short-term-business-loans/",
+      "amount": {
+        "min": 10000,
+        "max": 750000
+      },
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "growth_guarantee_scheme",
+      "name": "Growth Guarantee Scheme (GGS)",
+      "url": "https://www.british-business-bank.co.uk/finance-options/debt-finance/growth-guarantee-scheme",
+      "amount": {
+        "max": 2000000
+      },
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "growth_spark_vouchers",
+      "name": "Growth Spark Vouchers",
+      "url": "https://www.growteesvalley.co.uk/growth-spark",
+      "amount": {
+        "min": 0,
+        "max": 11000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "hospitality_support_fund",
+      "name": "Hospitality Support Fund",
+      "url": "https://grants.businessandtrade.gov.uk/login.aspx?ReturnUrl=https%3a%2f%2fgrants.businessandtrade.gov.uk%2fstartapplication.aspx%3fid%3d17518",
+      "amount": {
+        "min": 50000
+      },
+      "areas": null,
+      "sectors": [
+        "hospitality"
+      ]
+    },
+    {
+      "id": "innovate_uk_innovation_loans",
+      "name": "Innovation Loans",
+      "url": "https://apply-for-innovation-funding.service.gov.uk/competition/2505/overview/8ef63f10-ea07-4ffd-9812-e944542751b6",
+      "amount": {
+        "min": 100000,
+        "max": 5000000
+      },
+      "areas": null,
+      "sectors": [
+        "arts-leisure",
+        "life-sciences",
+        "manufacturing",
+        "specialist-engineering",
+        "technology",
+        "utilities"
+      ]
+    },
+    {
+      "id": "innovate_uk_smart_grant",
+      "name": "Innovate UK Smart Grants",
+      "url": "https://www.ukri.org/councils/innovate-uk/",
+      "amount": {
+        "min": 100000,
+        "max": 500000
+      },
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "iw_lottery_business_loan",
+      "name": "IW Lottery Business Loan",
+      "url": "https://www.iwchamber.co.uk/about/business-loans/",
+      "amount": {
+        "min": 5000,
+        "max": 50000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000046"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "key_fund_community_business_fund",
+      "name": "Community Business Fund",
+      "url": "https://thekeyfund.co.uk/funding/community-business-fund/",
+      "amount": {
+        "min": 5000,
+        "max": 250000
+      },
+      "areas": {
+        "regions": [
+          "East Midlands",
+          "North East",
+          "North West",
+          "Yorkshire and The Humber"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "key_fund_flexible_finance",
+      "name": "Flexible Finance",
+      "url": "https://thekeyfund.co.uk/funding/flexible-finance/",
+      "amount": {
+        "min": 5000,
+        "max": 300000
+      },
+      "areas": {
+        "regions": [
+          "East Midlands",
+          "North East",
+          "North West",
+          "West Midlands",
+          "Yorkshire and The Humber"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "key_fund_northern_impact_fund_2",
+      "name": "Northern Impact Fund 2",
+      "url": "https://thekeyfund.co.uk/funding/",
+      "amount": {
+        "min": 5000,
+        "max": 150000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "key_fund_social_investment",
+      "name": "Key Fund Social Investment",
+      "url": "https://thekeyfund.co.uk/",
+      "amount": {
+        "min": 5000,
+        "max": 150000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000025",
+          "E08000026",
+          "E08000027",
+          "E08000028",
+          "E08000029",
+          "E08000030",
+          "E08000031"
+        ]
+      },
+      "sectors": [
+        "health-social-care",
+        "human-health",
+        "other"
+      ]
+    },
+    {
+      "id": "kings_trust_enterprise_funding",
+      "name": "The King's Trust Enterprise Funding",
+      "url": "https://www.kingstrust.org.uk/how-we-can-help/support-starting-business/funding-your-business",
+      "amount": null,
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "life_sciences_investment_programme",
+      "name": "Life Sciences Investment Programme",
+      "url": "https://www.british-business-bank.co.uk/finance-options/equity-finance/life-sciences-investment-programme",
+      "amount": null,
+      "areas": null,
+      "sectors": [
+        "life-sciences"
+      ]
+    },
+    {
+      "id": "made_smarter_adoption_north_east",
+      "name": "Made Smarter Adoption North East",
+      "url": "https://teesvalley-ca.gov.uk/business/business-growth-support/made-smarter-adoption-north-east/",
+      "amount": {
+        "min": 3500,
+        "max": 20000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": [
+        "manufacturing"
+      ]
+    },
+    {
+      "id": "national_lottery_heritage_fund",
+      "name": "National Lottery Heritage Fund",
+      "url": "https://www.heritagefund.org.uk/funding",
+      "amount": {
+        "min": 10000
+      },
+      "areas": null,
+      "sectors": [
+        "arts-leisure",
+        "education"
+      ]
+    },
+    {
+      "id": "north_east_accelerate_fund",
+      "name": "North East Accelerate Fund",
+      "url": "https://www.northeastfund.org/funds/accelerate-fund/",
+      "amount": {
+        "min": 50000,
+        "max": 1000000
+      },
+      "areas": {
+        "regions": [
+          "North East"
+        ]
+      },
+      "sectors": [
+        "life-sciences",
+        "manufacturing",
+        "technology"
+      ]
+    },
+    {
+      "id": "north_east_spinout_inspire_fund",
+      "name": "North East Spinout Inspire Fund",
+      "url": "https://www.northstarventures.co.uk/north-east-spinout-inspire-fund/",
+      "amount": null,
+      "areas": {
+        "regions": [
+          "North East"
+        ]
+      },
+      "sectors": [
+        "life-sciences",
+        "manufacturing",
+        "technology"
+      ]
+    },
+    {
+      "id": "north_of_tyne_business_support_fund",
+      "name": "North of Tyne Business Support Fund",
+      "url": "https://growwithnbsl.org.uk/notbsf-eligibility/",
+      "amount": {
+        "min": 1500,
+        "max": 4000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000057",
+          "E08000021",
+          "E08000022"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "npif_ii_nel_debt_finance_fund",
+      "name": "NPIF II – NEL Debt Finance Fund",
+      "url": "https://nel.co.uk/funds/npif-ii-nel-debt-finance-fund/",
+      "amount": {
+        "min": 100000,
+        "max": 2000000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "npif_ii_nel_smaller_loans",
+      "name": "NPIF II – NEL Smaller Loans Fund",
+      "url": "https://nel.co.uk/funds/npif-ii-nel-smaller-loans-fund/",
+      "amount": {
+        "min": 25000,
+        "max": 100000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004",
+          "E06000005",
+          "E06000047",
+          "E06000057",
+          "E08000021",
+          "E08000022",
+          "E08000023",
+          "E08000024",
+          "E08000037"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "oldham_council_innovation_grant",
+      "name": "Oldham Council Innovation Grant",
+      "url": "https://www.oldham.gov.uk/info/201155/business_support/3376/oldham_council_innovation_grant",
+      "amount": {
+        "min": 2500,
+        "max": 10000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000004"
+        ]
+      },
+      "sectors": [
+        "construction",
+        "manufacturing",
+        "professional-scientific",
+        "technology"
+      ]
+    },
+    {
+      "id": "secure_innovation_security_review",
+      "name": "Secure Innovation Security Reviews",
+      "url": "https://iuk-business-connect.org.uk/opportunities/secure-innovation-security-review/",
+      "amount": {
+        "min": 2500,
+        "max": 2500
+      },
+      "areas": null,
+      "sectors": [
+        "life-sciences",
+        "specialist-engineering",
+        "technology"
+      ]
+    },
+    {
+      "id": "start_up_loans_uk",
+      "name": "Start Up Loans",
+      "url": "https://www.startuploans.co.uk/",
+      "amount": {
+        "min": 500,
+        "max": 25000
+      },
+      "areas": null,
+      "sectors": null
+    },
+    {
+      "id": "sunderland_business_support_fund",
+      "name": "Sunderland Business Support Fund",
+      "url": "https://growwithnbsl.org.uk/sunderland-business-support-fund-eligibility/",
+      "amount": {
+        "min": 1200,
+        "max": 2400
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000024"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "teesside_flexible_investment_fund",
+      "name": "Teesside Flexible Investment Fund",
+      "url": "https://fwcapital.co.uk/teesside-flexible-investment-fund",
+      "amount": {
+        "min": 100000,
+        "max": 3000000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E06000001",
+          "E06000002",
+          "E06000003",
+          "E06000004"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "venture_sunderland_fund",
+      "name": "Venture Sunderland Fund",
+      "url": "https://www.northstarventures.co.uk/venture-sunderland-fund/",
+      "amount": {
+        "min": 200000,
+        "max": 750000
+      },
+      "areas": {
+        "localAuthorities": [
+          "E08000024"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "youth_jobs_grant",
+      "name": "Youth Jobs Grant",
+      "url": "https://find-government-grants.service.gov.uk/grants/youth-jobs-grant-2",
+      "amount": {
+        "min": 3000,
+        "max": 3000
+      },
+      "areas": {
+        "countries": [
+          "England",
+          "Scotland",
+          "Wales"
+        ]
+      },
+      "sectors": null
+    },
+    {
+      "id": "youth_music_trailblazer_fund",
+      "name": "Trailblazer Fund",
+      "url": "https://www.youthmusic.org.uk/funding/i-need-funding/trailblazer-fund",
+      "amount": {
+        "min": 2000,
+        "max": 30000
+      },
+      "areas": {
+        "countries": [
+          "England"
+        ]
+      },
+      "sectors": [
+        "arts-leisure",
+        "education",
+        "other"
+      ]
+    }
+  ]
+}
