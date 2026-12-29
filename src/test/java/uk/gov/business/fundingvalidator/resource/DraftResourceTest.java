@@ -40,6 +40,8 @@ import uk.gov.business.fundingvalidator.constants.Mark;
 import uk.gov.business.fundingvalidator.constants.MatchReason;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
+import uk.gov.business.fundingvalidator.dto.CheckGroup;
+import uk.gov.business.fundingvalidator.dto.CheckGroupList;
 import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftAnswers;
@@ -62,6 +64,7 @@ import uk.gov.business.fundingvalidator.page.PageReader;
 import uk.gov.business.fundingvalidator.page.SiteClient;
 import uk.gov.business.fundingvalidator.page.StandInSite;
 import uk.gov.business.fundingvalidator.service.CheckQueue;
+import uk.gov.business.fundingvalidator.service.CheckService;
 import uk.gov.business.fundingvalidator.service.CheckWorker;
 import uk.gov.business.fundingvalidator.service.DraftService;
 import uk.gov.business.fundingvalidator.service.PageCopyRemover;
@@ -1230,6 +1233,135 @@ class DraftResourceTest extends IntegrationTestBase {
             assertThat(checks("expansion"))
                     .extracting(Check::schemeName)
                     .containsExactly("Expansion Fund", "Expansion Fund");
+        }
+
+        @Test
+        void checksForOneDraftAreOneGroupInTheOrderTheyWereAskedFor() {
+            UUID draftId = draftFrom(PAGE);
+            Check alone = askLater("https://funding.example/not-there", null);
+            worker.run();
+            Check added = askLater(OTHER_PAGE, draftId);
+            worker.run();
+            Check failed = askLater("https://funding.example/not-there-either", draftId);
+            worker.run();
+            askLater(PAGE, null);
+            worker.run();
+            Check waiting = askLater("https://funding.example/waiting", draftId);
+
+            CheckGroupList list = groups("", 1);
+
+            assertThat(list.total()).isEqualTo(3);
+            assertThat(list.pages()).isEqualTo(1);
+            // The first draft was asked to have a page added after the other was started.
+            assertThat(list.groups())
+                    .extracting(CheckGroup::draftState, CheckGroup::schemeName)
+                    .containsExactly(
+                            tuple(DraftState.WAITING_FOR_REVIEW, "Growth Grant"),
+                            tuple(DraftState.WAITING_FOR_REVIEW, "Growth Grant"),
+                            tuple(null, null));
+            assertThat(list.groups().getFirst().draftId()).isEqualTo(draftId);
+            assertThat(list.groups().getFirst().checks())
+                    .extracting(Check::address, Check::state)
+                    .containsExactly(
+                            tuple(PAGE, CheckState.READY_FOR_REVIEW),
+                            tuple(added.address(), CheckState.READY_FOR_REVIEW),
+                            tuple(failed.address(), CheckState.COULD_NOT_BE_CHECKED),
+                            tuple(waiting.address(), CheckState.WAITING));
+            assertThat(list.groups().getLast().draftId()).isNull();
+            assertThat(list.groups().getLast().checks()).extracting(Check::id).containsExactly(alone.id());
+        }
+
+        @Test
+        void searchFindsTheWholeGroupByAnyOfItsAddressesOrItsName() {
+            UUID draftId = draftFrom(PAGE);
+            askLater(OTHER_PAGE, draftId);
+            worker.run();
+            Check alone = askLater("https://funding.example/loan", null);
+            askLater("https://funding.example/news", null);
+
+            for (String search : List.of("WHO-can", "growth GRANT", " who-can ")) {
+                assertThat(groups(search, 1).groups()).singleElement().satisfies(group -> {
+                    assertThat(group.draftId()).isEqualTo(draftId);
+                    assertThat(group.checks()).hasSize(2);
+                });
+                assertThat(groups(search, 2)).isEqualTo(new CheckGroupList(List.of(), 1, 1));
+            }
+            // One check with no draft is not taken for part of another's group.
+            assertThat(groups("loan", 1).groups())
+                    .singleElement()
+                    .satisfies(group ->
+                            assertThat(group.checks()).extracting(Check::id).containsExactly(alone.id()));
+            // All match, and the draft with two pages that match is counted once. For a page after the last, the
+            // database has to count them.
+            assertThat(groups("funding.example", 1).total()).isEqualTo(3);
+            assertThat(groups("funding.example", 2)).isEqualTo(new CheckGroupList(List.of(), 3, 1));
+            assertThat(groups("nothing", 1)).isEqualTo(new CheckGroupList(List.of(), 0, 0));
+        }
+
+        @Test
+        void searchKeepsTheOrder() {
+            UUID draftId = draftFrom(PAGE);
+            askLater("https://funding.example/growth-grant-news", null);
+            // "example/g" is in the address of the draft's first page and not its last, nor in its name.
+            askLater("https://funding.example/eligibility", draftId);
+
+            for (String search : List.of("", "example/g", "growth")) {
+                assertThat(groups(search, 1).groups().getFirst().draftId())
+                        .describedAs(search)
+                        .isEqualTo(draftId);
+            }
+            assertThat(groups("example/g", 1).groups()).hasSize(2);
+        }
+
+        // The draft's two checks are the first and the last asked for, with a whole page of others between them.
+        @Test
+        void groupIsNeverSplitBetweenPages() {
+            UUID draftId = draftFrom(PAGE);
+            jdbcClient.sql("""
+                            insert into checks (id, version, address, state, starts, start_after, requested_by,
+                                requested_by_service, requested_with_token, requested_at)
+                            select gen_random_uuid(), 0, 'https://funding.example/' || number, 'waiting', 0, now(),
+                                'team-2', 'funding-admin', 'token-1', now()
+                            from generate_series(1, :number) as number""").param("number", CheckService.PAGE_SIZE).update();
+            askLater(OTHER_PAGE, draftId);
+
+            for (String search : List.of("", "funding.example")) {
+                CheckGroupList first = groups(search, 1);
+                CheckGroupList second = groups(search, 2);
+
+                assertThat(first.groups()).hasSize(CheckService.PAGE_SIZE);
+                assertThat(first.groups().getFirst().draftId()).isEqualTo(draftId);
+                assertThat(first.groups().getFirst().checks()).hasSize(2);
+                assertThat(second.groups())
+                        .singleElement()
+                        .satisfies(group -> assertThat(group.draftId()).isNull());
+                assertThat(List.of(first, second)).allSatisfy(page -> {
+                    assertThat(page.total()).isEqualTo(CheckService.PAGE_SIZE + 1);
+                    assertThat(page.pages()).isEqualTo(2);
+                });
+            }
+            assertThat(groups("", 3)).isEqualTo(new CheckGroupList(List.of(), CheckService.PAGE_SIZE + 1, 2));
+        }
+
+        // Asks for a check a minute after every other, so that the order does not depend on how fast the test runs.
+        private Check askLater(String address, @Nullable UUID draftId) {
+            jdbcClient
+                    .sql("update checks set requested_at = requested_at - interval '1 minute'")
+                    .update();
+            return askFor(address, draftId);
+        }
+
+        private CheckGroupList groups(String search, int page) {
+            return Objects.requireNonNull(webTestClient
+                    .get()
+                    .uri("/v1/checks/by-draft?search={search}&page={page}", search, page)
+                    .headers(setAuthorisation(Roles.READ))
+                    .exchange()
+                    .expectStatus()
+                    .isOk()
+                    .expectBody(CheckGroupList.class)
+                    .returnResult()
+                    .getResponseBody());
         }
 
         private List<Check> checks() {

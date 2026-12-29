@@ -81,6 +81,41 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
     Page<CheckEntity> search(String search, Pageable page);
 
     /**
+     * What the checks are grouped by: the identifier of each draft, and of each check that has no draft. The one that
+     * was last asked for a check is first. It is there if the address of any of its checks, or its scheme's name, has
+     * this text somewhere in it.
+     *
+     * <p>Every check of a group that matches is kept, and not only those that match, so that the order is the same as
+     * without a search. The count needs only those that match.
+     *
+     * @param search empty for every one
+     */
+    @Query(value = """
+            select coalesce(check.draftId, check.id)
+            from CheckEntity check left join DraftEntity draft on draft.id = check.draftId
+            where :search = ''
+                or locate(lower(:search), lower(draft.schemeName)) > 0
+                or exists (
+                    select page.id from CheckEntity page
+                    where (page.id = check.id or page.draftId = check.draftId)
+                        and locate(lower(:search), lower(page.address)) > 0)
+            group by coalesce(check.draftId, check.id)
+            order by max(check.requestedAt) desc, coalesce(check.draftId, check.id) desc""", countQuery = """
+            select count(distinct coalesce(check.draftId, check.id))
+            from CheckEntity check left join DraftEntity draft on draft.id = check.draftId
+            where :search = ''
+                or locate(lower(:search), lower(draft.schemeName)) > 0
+                or locate(lower(:search), lower(check.address)) > 0""")
+    Page<UUID> searchGroups(String search, Pageable page);
+
+    /** Every check in these groups, in the order they were asked for. */
+    @Query("""
+            select check from CheckEntity check
+            where coalesce(check.draftId, check.id) in :groups
+            order by check.requestedAt, check.id""")
+    List<CheckEntity> findByGroups(Collection<UUID> groups);
+
+    /**
      * The check to work on next: a new one, one that is due to be tried again, or one that was started so long ago that
      * it must have been left part way through.
      */

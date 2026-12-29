@@ -32,6 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 import uk.gov.business.fundingvalidator.config.OpenApiConfiguration;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
+import uk.gov.business.fundingvalidator.dto.CheckGroupList;
 import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
 import uk.gov.business.fundingvalidator.dto.Problem;
@@ -177,11 +178,52 @@ public class CheckResource {
                     @RequestParam(defaultValue = "")
                     String search,
             @Parameter(description = "Which page of the list, from 1.") @RequestParam(defaultValue = "1") int page) {
+        refuseNonsense(search, page);
+        return checkService.list(search, page);
+    }
+
+    @GetMapping("/by-draft")
+    @Operation(
+            operationId = "listChecksByDraft",
+            summary = "List and search the checks, grouped by draft",
+            description =
+                    "Returns one group for each draft, with every check for it, and one for each check that has no "
+                            + "draft. The group last asked for a check is first. " + CheckService.PAGE_SIZE
+                            + " groups to a page, and none is split. Requires role " + Roles.READ,
+            responses = {
+                @ApiResponse(responseCode = "200", description = "The groups."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description =
+                                "The page is not a number from 1, or the search has a character that no text can have.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description = NO_TOKEN,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = NO_ROLE + Roles.READ,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public CheckGroupList listChecksByDraft(
+            @Parameter(
+                            description =
+                                    "Part of the address of any of a group's pages, or of the name of its scheme. Capital and "
+                                            + "small letters are the same. Leave it out for every group.",
+                            example = "growth")
+                    @RequestParam(defaultValue = "")
+                    String search,
+            @Parameter(description = "Which page of the list, from 1.") @RequestParam(defaultValue = "1") int page) {
+        refuseNonsense(search, page);
+        return checkService.listGroups(search, page);
+    }
+
+    private static void refuseNonsense(String search, int page) {
         // The database cannot take the character with code 0.
         if (page < 1 || page > CheckService.LAST_PAGE || search.indexOf('\0') >= 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
-        return checkService.list(search, page);
     }
 
     @GetMapping("/{id}")

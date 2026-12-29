@@ -22,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.DraftState;
 import uk.gov.business.fundingvalidator.dto.Check;
+import uk.gov.business.fundingvalidator.dto.CheckGroup;
+import uk.gov.business.fundingvalidator.dto.CheckGroupList;
 import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 import uk.gov.business.fundingvalidator.jpa.DraftEntity;
@@ -115,6 +117,31 @@ public class CheckService {
     public CheckList list(String search, int page) {
         Page<CheckEntity> found = repository.search(search.strip(), PageRequest.of(page - 1, PAGE_SIZE));
         return new CheckList(toDtos(found.getContent()), found.getTotalElements(), found.getTotalPages());
+    }
+
+    /**
+     * The same checks, with those for one draft together. A group is never split between two pages of the list.
+     *
+     * @param search part of the address of any of a group's pages, or of its scheme name. Blank for every group
+     * @param page which page of the list, from 1 to {@link #LAST_PAGE}
+     */
+    public CheckGroupList listGroups(String search, int page) {
+        Page<UUID> found = repository.searchGroups(search.strip(), PageRequest.of(page - 1, PAGE_SIZE));
+        List<UUID> ids = found.getContent();
+        Map<UUID, List<Check>> checks = ids.isEmpty()
+                ? Map.of()
+                : toDtos(repository.findByGroups(ids)).stream()
+                        .collect(
+                                Collectors.groupingBy(check -> check.draftId() == null ? check.id() : check.draftId()));
+        List<CheckGroup> groups = ids.stream()
+                .map(id -> group(Objects.requireNonNull(checks.get(id))))
+                .toList();
+        return new CheckGroupList(groups, found.getTotalElements(), found.getTotalPages());
+    }
+
+    private static CheckGroup group(List<Check> checks) {
+        Check any = checks.getFirst();
+        return new CheckGroup(any.draftId(), any.draftState(), any.schemeName(), checks);
     }
 
     // The draft's pages, whether read or still to do, once it is known that more can be added.
