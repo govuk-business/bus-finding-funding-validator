@@ -7,6 +7,8 @@ import java.util.Arrays;
 public enum ProposedChangeState {
     /** It is updated if the page changes again. Nothing changes it after this. */
     WAITING_FOR_REVIEW("waiting-for-review"),
+    /** A person has approved it, and the scheme is changed in the funding data API. */
+    APPROVED("approved"),
     REJECTED("rejected"),
     /** The page went back to what it said before anyone decided. */
     WITHDRAWN("withdrawn");

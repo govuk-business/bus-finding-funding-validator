@@ -19,7 +19,7 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/v1/checks` | Ask for a page to be checked, and see how checks are getting on. See [Checks](#checks) |
 | `/v1/drafts` | See the draft scheme built from the pages that were read. See [Drafts](#drafts) |
-| `/v1/proposed-changes` | See the changes to published schemes that wait for a person, and reject one. See [Proposed changes](#proposed-changes) |
+| `/v1/proposed-changes` | See the changes to published schemes that wait for a person, and record what they decide. See [Proposed changes](#proposed-changes) |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |
 | `/health` | Health check that returns status 200 with `"status":"UP"`, or status 503 if the database cannot be reached. `/health/liveness` and `/health/readiness` are also there for a platform that wants them |
@@ -229,13 +229,13 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
 
 ## Proposed changes
 
-When the page of a published scheme has `changed`, the validator puts a proposed change on a list for a person to review. The page for that in the Funding admin is still to come, in [FF-306](https://gov-uk.atlassian.net/browse/FF-306).
+When the page of a published scheme has `changed`, the validator puts a proposed change on a list for a person to review. They do so in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin#changes-to-published-schemes).
 
 - **Each scheme with that page gets its own**, unless it has closed for good, been removed or been given another page since.
 - **`items`** has each data item that code reads differently from before and that differs from what is published, with the published value, what the page says now and the words it came from. If the page no longer gives a value, `values` is empty. A data item that already differed from the page before it changed is left out, because a person chose to publish it that way.
 - **`linesRemoved` and `linesAdded`** are the lines of the page that differ. They are always there, even if `items` is empty, because a rule about who can apply is often in an ordinary sentence that code does not read. They are the words of an outside page, so show them as plain text only.
 - **A scheme has at most one open proposal.** If the page changes again before a person has decided, the same one is updated. It shows everything since the page first changed. If the page goes back to what it said, the proposal is `withdrawn`.
-- **A change that was rejected does not come back** while the page stays the same. If the page changes again, there is a new proposal, compared with the last time the page was read. So a page that shows a different quote each time can be on the list each week.
+- **A change that was approved or rejected does not come back** while the page stays the same. If the page changes again, there is a new proposal, compared with the last time the page was read. So a page that shows a different quote each time can be on the list each week.
 - **`outOfDate`** is true if the scheme has been changed or removed in the funding data API since the proposal was made or last updated. It is null if the API could not be read, or if the proposal is no longer waiting for review.
 - **Nothing here changes a published scheme.** The AI reader is not used.
 
@@ -248,7 +248,18 @@ curl --request POST http://localhost:8081/v1/proposed-changes/ID-OF-THE-CHANGE/r
   --json '{"version": 0, "reason": "The page has only been reworded"}'
 ```
 
-The rules for the reason and the person are those of a [draft](#decisions). If the proposal has changed since `version`, or is no longer waiting for review, the answer is status 409, "Proposed change not decided".
+To approve one, change the scheme in the funding data API first, against the version of the scheme the person was shown. Then record it here:
+
+```sh
+curl --request POST http://localhost:8081/v1/proposed-changes/ID-OF-THE-CHANGE/approve \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --header "X-Requested-By: team-1" \
+  --json '{"version": 0}'
+```
+
+The validator does not change the scheme, or check that it was changed. This is one step, where approving a [draft](#decisions) is two, because the API refuses a second change against the same version of a scheme. If the scheme is changed and this is never sent, the proposal stays on the list, marked as out of date, and can be approved again. Sending it again changes nothing.
+
+The rules for the reason and the person are those of a [draft](#decisions). If the proposal has changed since `version`, or is no longer waiting for review, the answer is status 409, "Proposed change not decided", unless it is approved already and is being approved again.
 
 ## Reading a scheme's details
 

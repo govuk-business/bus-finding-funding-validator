@@ -52,6 +52,7 @@ These lines need no action:
 | `A draft was deleted` or `A check was deleted` | A person deleted it in the Funding admin, whose own log says who. It cannot be brought back |
 | `Proposed a change` or `Updated a proposed change` | The page of a published scheme has changed, and a person can review what that means. `data items` can be empty |
 | `Withdrew a proposed change` | The page went back to what it said before anyone decided |
+| `A proposed change was approved` | A person approved it, and the Funding admin has changed the scheme. Who it was is in the record, not the log |
 | `A proposed change was rejected` | A person rejected it. The reason is in the record, not the log |
 | `A proposed change was changed at the same moment` | A person decided about it as it was being updated. The page is looked at again |
 | `Removed copies of pages kept for P90D` | The removal of old copies, every six hours. It says how many were removed |

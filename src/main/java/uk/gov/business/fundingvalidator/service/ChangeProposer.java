@@ -43,7 +43,7 @@ import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
  * <p>It works from the changed pages that it has not looked at yet, and not as part of reading them. So a change is not
  * lost if the funding data API is down or the validator stops, and no page is fetched again.
  *
- * <p>A change that a person has rejected does not come back while the page stays the same, because only a page that has
+ * <p>A change that a person has decided about does not come back while the page stays the same, because only a page that has
  * changed since the last reading gets here.
  */
 @Service
@@ -142,7 +142,7 @@ public class ChangeProposer {
             notAskedBefore = Instant.now().plus(UNTIL_ASKED_AGAIN);
             log.error("No change is proposed yet, as the funding data API could not be read", e);
         } catch (OptimisticLockingFailureException e) {
-            // A person rejected the proposal at the same moment, or another copy of the validator did this page.
+            // A person decided about the proposal at the same moment, or another copy of the validator did this page.
             log.info("A proposed change was changed at the same moment, so the page is looked at again");
         } catch (RuntimeException e) {
             leftUntil.put(page.getId(), Instant.now().plus(LEFT_AFTER_ERROR));

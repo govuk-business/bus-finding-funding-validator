@@ -98,6 +98,43 @@ public class ProposedChangeService {
     }
 
     /**
+     * Records that a person has approved a proposed change, once the scheme is changed in the funding data API. Unlike a
+     * draft, it needs no step before that. The API takes a change only against the version of the scheme the person was
+     * shown, so it cannot be made twice. If this is never sent, the proposal stays on the list, marked as out of date.
+     *
+     * <p>Saying so again changes nothing, and the first person to decide stays on the record.
+     *
+     * @param version the version the person approved
+     * @throws ProposedChangeNotFoundException if there is none with this identifier
+     * @throws ProposedChangeNotDecidedException if it has changed since, or was rejected or withdrawn
+     */
+    public void approve(UUID id, int version, RequestedBy decidedBy) {
+        boolean first;
+        try {
+            first = recordApproval(id, version, decidedBy);
+        } catch (ProposedChangeNotDecidedException e) {
+            // The same approval may have been sent twice at the same moment. The other has recorded it by now.
+            first = recordApproval(id, version, decidedBy);
+        }
+        if (first) {
+            log.info("A proposed change was approved. Proposed change: {}", id);
+        }
+    }
+
+    // Whether this is what recorded it.
+    private boolean recordApproval(UUID id, int version, RequestedBy decidedBy) {
+        return change(id, change -> {
+            if (change.getState() == ProposedChangeState.APPROVED) {
+                return false;
+            }
+            checkWaiting(change, version);
+            change.approve(decidedBy, now());
+            changes.saveAndFlush(change);
+            return true;
+        });
+    }
+
+    /**
      * Records that a person has rejected a proposed change, and why. It does not come back unless the page changes again.
      *
      * @param version the version the person rejected
@@ -111,32 +148,43 @@ public class ProposedChangeService {
             throw new DecisionNotAcceptedException("Give a reason for rejecting the proposed change, of at most "
                     + DraftDecisionService.LONGEST_REASON + " characters");
         }
+        change(id, change -> {
+            checkWaiting(change, version);
+            change.reject(why, decidedBy, now());
+            return changes.saveAndFlush(change);
+        });
+        log.info("A proposed change was rejected. Proposed change: {}", id);
+    }
+
+    private <T> T change(UUID id, Function<ProposedChangeEntity, T> decision) {
         try {
-            transaction.executeWithoutResult(_ -> {
-                ProposedChangeEntity change =
-                        changes.findById(id).orElseThrow(() -> new ProposedChangeNotFoundException(id));
-                if (change.getState() != ProposedChangeState.WAITING_FOR_REVIEW) {
-                    throw ProposedChangeNotDecidedException.notWaiting();
-                }
-                if (!Objects.equals(version, change.getVersion())) {
-                    throw ProposedChangeNotDecidedException.changedSince();
-                }
-                change.reject(why, decidedBy, Instant.now().truncatedTo(ChronoUnit.MILLIS));
-                changes.saveAndFlush(change);
-            });
+            return requireNonNull(transaction.execute(_ ->
+                    decision.apply(changes.findById(id).orElseThrow(() -> new ProposedChangeNotFoundException(id)))));
         } catch (ObjectOptimisticLockingFailureException e) {
             throw ProposedChangeNotDecidedException.changedSince();
         }
-        log.info("A proposed change was rejected. Proposed change: {}", id);
+    }
+
+    private static void checkWaiting(ProposedChangeEntity change, int version) {
+        if (change.getState() != ProposedChangeState.WAITING_FOR_REVIEW) {
+            throw ProposedChangeNotDecidedException.notWaiting();
+        }
+        if (!Objects.equals(version, change.getVersion())) {
+            throw ProposedChangeNotDecidedException.changedSince();
+        }
+    }
+
+    // The database holds a time less exactly than Java does.
+    private static Instant now() {
+        return Instant.now().truncatedTo(ChronoUnit.MILLIS);
     }
 
     private static ProposedChange.@Nullable Decision decision(ProposedChangeEntity change) {
         String decidedBy = change.getDecidedBy();
         Instant decidedAt = change.getDecidedAt();
-        String reason = change.getRejectionReason();
-        return decidedBy == null || decidedAt == null || reason == null
+        return decidedBy == null || decidedAt == null
                 ? null
-                : new ProposedChange.Decision(decidedBy, decidedAt, reason);
+                : new ProposedChange.Decision(decidedBy, decidedAt, change.getRejectionReason());
     }
 
     private static boolean isOutOfDate(ProposedChangeContent content, @Nullable PublishedScheme now) {

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -210,6 +212,7 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
         assertThat(change(id).state()).isEqualTo(ProposedChangeState.WITHDRAWN);
         assertThat(change(id).decision()).isNull();
         expectProblem(reject(id, change(id).version(), "No", PERSON), 409, "Proposed change not decided");
+        expectProblem(approve(id, change(id).version(), PERSON), 409, "Proposed change not decided");
     }
 
     @Test
@@ -262,10 +265,112 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
     }
 
     @Test
-    void rejectionNeedsTheWriteRole() {
+    void approvedChangeLeavesTheListAndComesBackOnlyIfThePageChangesAgain(CapturedOutput output) {
+        fundingData.publish(grant());
+        read(GRANT, "<p>Closing date: 31 March 2027</p>");
+        read(GRANT, "<p>Closing date: 30 April 2027</p>");
+        UUID id = onlyOne().id();
+        // As the Funding admin does first.
+        fundingData.publish(StandInFundingData.with(grant(), "closesOn", "\"2027-04-30\""));
+
+        approve(id, change(id).version(), PERSON).expectStatus().isNoContent();
+
+        assertThat(waiting()).isEmpty();
+        var approved = change(id);
+        assertThat(approved.state()).isEqualTo(ProposedChangeState.APPROVED);
+        assertThat(approved.outOfDate()).isNull();
+        assertThat(approved.items()).containsOnlyKeys("closesOn");
+        var decision = Objects.requireNonNull(approved.decision());
+        assertThat(decision.decidedBy()).isEqualTo(PERSON);
+        assertThat(decision.reason()).isNull();
+        assertThat(output.getAll()).contains("A proposed change was approved. Proposed change: " + id);
+
+        // The page is as it was approved, so the API is told again that it has not changed.
+        int before = fundingData.unchanged().size();
+        read(GRANT, "<p>Closing date: 30 April 2027</p>");
+        assertThat(waiting()).isEmpty();
+        assertThat(fundingData.unchanged()).hasSize(before + 1);
+        read(GRANT, "<p>Closing date: 31 May 2027</p>");
+        assertThat(onlyOne().id()).isNotEqualTo(id);
+    }
+
+    @Test
+    void approvalNeedsTheVersionThatWasReadAndAPerson() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        read(GRANT, "<p>Two</p>");
+        UUID id = onlyOne().id();
+        int version = change(id).version();
+
+        expectProblem(approve(id, version, null), 400, "Person not given");
+        expectProblem(approve(id, version, "someone@example.org"), 400, "Person not given");
+        expectProblem(approve(UUID.randomUUID(), 0, PERSON), 404, "Proposed change not found");
+        expectProblem(send("approve", id, "{}", PERSON), 400, "Bad request");
+        read(GRANT, "<p>Three</p>");
+        expectProblem(approve(id, version, PERSON), 409, "Proposed change not decided");
+        assertThat(onlyOne().id()).isEqualTo(id);
+    }
+
+    @Test
+    void approvingAgainChangesNothingAndADecisionIsFinal(CapturedOutput output) {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        read(GRANT, "<p>Two</p>");
+        UUID id = onlyOne().id();
+        int version = change(id).version();
+        approve(id, version, PERSON).expectStatus().isNoContent();
+        var approved = change(id);
+
+        approve(id, version, "team-2").expectStatus().isNoContent();
+
+        assertThat(change(id)).isEqualTo(approved);
+        assertThat(output.getOut().split("A proposed change was approved", -1)).hasSize(2);
+        expectProblem(reject(id, approved.version(), "No", PERSON), 409, "Proposed change not decided");
+
+        read(GRANT, "<p>Three</p>");
+        UUID rejected = onlyOne().id();
+        reject(rejected, change(rejected).version(), "No", PERSON)
+                .expectStatus()
+                .isNoContent();
+        expectProblem(approve(rejected, change(rejected).version(), PERSON), 409, "Proposed change not decided");
+    }
+
+    // The other decision is made, and not yet saved, when the approval is sent.
+    @ParameterizedTest
+    @ValueSource(strings = {"approved", "rejected"})
+    void approvalAtTheSameMomentAsAnotherDecisionLeavesThatOneAsItIs(String other, CapturedOutput output) {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        read(GRANT, "<p>Two</p>");
+        UUID id = onlyOne().id();
+        int version = change(id).version();
+
+        var approving = Objects.requireNonNull(transaction.execute(_ -> {
+            jdbcClient.sql("""
+                            update proposed_changes set state = :state, version = version + 1, decided_by = 'team-2',
+                              decided_by_service = 'admin', decided_with_token = 'token', decided_at = now(),
+                              rejection_reason = case when :state = 'rejected' then 'No' end
+                            """).param("state", other).update();
+            var sent = CompletableFuture.supplyAsync(() -> approve(id, version, PERSON));
+            waitUntilHeldUp();
+            return sent;
+        }));
+
+        if (other.equals("approved")) {
+            approving.join().expectStatus().isNoContent();
+        } else {
+            expectProblem(approving.join(), 409, "Proposed change not decided");
+        }
+        assertThat(Objects.requireNonNull(change(id).decision()).decidedBy()).isEqualTo("team-2");
+        assertThat(output).doesNotContain("A proposed change was approved");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject"})
+    void decisionNeedsTheWriteRole(String decision) {
         var response = webTestClient
                 .post()
-                .uri("/v1/proposed-changes/" + UUID.randomUUID() + "/reject")
+                .uri("/v1/proposed-changes/" + UUID.randomUUID() + "/" + decision)
                 .headers(setAuthorisation(Roles.READ))
                 .header(RequestedBy.HEADER, PERSON)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -275,7 +380,7 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
 
         var noToken = webTestClient
                 .post()
-                .uri("/v1/proposed-changes/" + UUID.randomUUID() + "/reject")
+                .uri("/v1/proposed-changes/" + UUID.randomUUID() + "/" + decision)
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{\"version\": 0, \"reason\": \"No\"}")
                 .exchange();
@@ -285,21 +390,27 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
     @ParameterizedTest
     @ValueSource(strings = {"{}", "{\"version\": 0}", "{\"reason\": \"No\"}", "not json"})
     void rejectionThatCannotBeReadIsRefused(String body) {
-        expectProblem(send(UUID.randomUUID(), body, PERSON), 400, "Bad request");
+        expectProblem(send("reject", UUID.randomUUID(), body, PERSON), 400, "Bad request");
     }
 
-    @Test
-    void rejectionAtTheSameMomentAsAnUpdateIsKeptAndTheNewChangeIsProposedAfterwards() {
+    @ParameterizedTest
+    @EnumSource(names = {"APPROVED", "REJECTED"})
+    void decisionAtTheSameMomentAsAnUpdateIsKeptAndTheNewChangeIsProposedAfterwards(ProposedChangeState decision) {
         fundingData.publish(grant());
         read(GRANT, "<p>One</p>");
         read(GRANT, "<p>Two</p>");
         UUID id = onlyOne().id();
         readWithoutProposing(GRANT, "<p>Three</p>");
-        proposer = newProposer(justBefore(() ->
-                reject(id, change(id).version(), "No", PERSON).expectStatus().isNoContent()));
+        proposer = newProposer(justBefore(() -> {
+            int version = change(id).version();
+            var decided = decision == ProposedChangeState.APPROVED
+                    ? approve(id, version, PERSON)
+                    : reject(id, version, "No", PERSON);
+            decided.expectStatus().isNoContent();
+        }));
 
         proposer.run();
-        assertThat(change(id).state()).isEqualTo(ProposedChangeState.REJECTED);
+        assertThat(change(id).state()).isEqualTo(decision);
         assertThat(waiting()).isEmpty();
 
         proposer = newProposer();
@@ -635,14 +746,31 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
                 .getResponseBody());
     }
 
-    private WebTestClient.ResponseSpec reject(UUID id, int version, String reason, @Nullable String person) {
-        return send(id, jsonMapper.writeValueAsString(Map.of("version", version, "reason", reason)), person);
+    // Waits until a statement is held up by the test's own change, which is not yet saved.
+    private void waitUntilHeldUp() {
+        long giveUpAt = System.nanoTime() + Duration.ofSeconds(4).toNanos();
+        while (jdbcClient
+                        .sql("select count(*) from pg_locks where not granted")
+                        .query(Long.class)
+                        .single()
+                == 0) {
+            assertThat(System.nanoTime()).as("Nothing was held up").isLessThan(giveUpAt);
+            Thread.onSpinWait();
+        }
     }
 
-    private WebTestClient.ResponseSpec send(UUID id, String body, @Nullable String person) {
+    private WebTestClient.ResponseSpec reject(UUID id, int version, String reason, @Nullable String person) {
+        return send("reject", id, jsonMapper.writeValueAsString(Map.of("version", version, "reason", reason)), person);
+    }
+
+    private WebTestClient.ResponseSpec approve(UUID id, int version, @Nullable String person) {
+        return send("approve", id, jsonMapper.writeValueAsString(Map.of("version", version)), person);
+    }
+
+    private WebTestClient.ResponseSpec send(String decision, UUID id, String body, @Nullable String person) {
         return webTestClient
                 .post()
-                .uri("/v1/proposed-changes/" + id + "/reject")
+                .uri("/v1/proposed-changes/" + id + "/" + decision)
                 .headers(setAuthorisation(Roles.WRITE))
                 .headers(headers -> {
                     if (person != null) {
