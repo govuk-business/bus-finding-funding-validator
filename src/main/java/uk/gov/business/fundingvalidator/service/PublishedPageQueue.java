@@ -14,10 +14,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
+import uk.gov.business.fundingvalidator.constants.PageResult;
+import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunRepository;
+import uk.gov.business.fundingvalidator.reading.PageComparison;
 
 /**
  * Starts and ends the runs through the pages of the published schemes, hands out the pages of a run one at a time, and
@@ -86,19 +89,36 @@ public class PublishedPageQueue {
                 .filter(run -> run.getFinishedAt() == null && pages.countByRunIdAndFinishedAtIsNull(run.getId()) == 0)
                 .filter(run -> runs.finish(run.getId(), now) == 1)
                 .ifPresent(run -> {
-                    long all = pages.countByRunId(run.getId());
-                    long notRead = pages.countByRunIdAndProblemIsNotNull(run.getId());
                     log.info(
-                            "Finished reading the pages of published schemes. Run: {}, read: {}, could not be read: {}",
+                            "Finished reading the pages of published schemes. Run: {}, first reading: {}, no change: {},"
+                                    + " changed: {}, could not be read: {}",
                             run.getId(),
-                            all - notRead,
-                            notRead);
+                            count(run, PageResult.FIRST_READING),
+                            count(run, PageResult.NO_CHANGE),
+                            count(run, PageResult.CHANGED),
+                            count(run, PageResult.COULD_NOT_BE_READ));
                 });
     }
 
-    /** Records that the page was read. */
+    private long count(ReadingRunEntity run, PageResult result) {
+        return pages.countByRunIdAndResult(run.getId(), result.code());
+    }
+
+    /** The fetch from the last time this page was read. None if it has not been, or if its copy has been removed. */
+    @Transactional(readOnly = true)
+    public Optional<PageFetchEntity> lastReading(ReadingRunPageEntity page) {
+        return pages.findLastReading(page.getAddress()).filter(fetch -> fetch.getCopy() != null);
+    }
+
+    /** Records that the page was read for the first time. */
     public void finish(ReadingRunPageEntity page, UUID pageFetchId) {
         page.finish(pageFetchId, Instant.now());
+        pages.saveAndFlush(page);
+    }
+
+    /** Records that the page was read, and what came of comparing it with the time before. */
+    public void finish(ReadingRunPageEntity page, UUID pageFetchId, UUID comparedWithId, PageComparison comparison) {
+        page.finish(pageFetchId, comparedWithId, comparison, Instant.now());
         pages.saveAndFlush(page);
     }
 

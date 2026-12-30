@@ -5,7 +5,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.transaction.annotation.Transactional;
+import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
 
 public interface ReadingRunPageRepository extends JpaRepository<ReadingRunPageEntity, UUID> {
@@ -24,9 +27,33 @@ public interface ReadingRunPageRepository extends JpaRepository<ReadingRunPageEn
 
     List<ReadingRunPageEntity> findByRunIdOrderByAddress(UUID runId);
 
-    long countByRunId(UUID runId);
+    /** The last fetch of this address, in any run, that read the page. */
+    @Query("""
+            select fetch from ReadingRunPageEntity page join PageFetchEntity fetch on fetch.id = page.pageFetchId
+            where page.address = :address and page.finishedAt is not null and page.problem is null
+            order by page.finishedAt desc
+            limit 1""")
+    Optional<PageFetchEntity> findLastReading(String address);
+
+    long countByRunIdAndResult(UUID runId, String result);
+
+    /**
+     * Removes the lines that differ once the copy they are from has been removed, as they are words of the page. The rest
+     * of each record is kept.
+     *
+     * @return how many pages of runs had lines removed
+     */
+    @Transactional
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            update reading_run_pages page set
+              lines_removed = case when earlier.copy is null then null else page.lines_removed end,
+              lines_added = case when later.copy is null then null else page.lines_added end
+            from page_fetches earlier, page_fetches later
+            where earlier.id = page.compared_with_id and later.id = page.page_fetch_id
+            and ((earlier.copy is null and page.lines_removed is not null)
+              or (later.copy is null and page.lines_added is not null))""")
+    int removeLinesOfRemovedCopies();
 
     long countByRunIdAndFinishedAtIsNull(UUID runId);
-
-    long countByRunIdAndProblemIsNotNull(UUID runId);
 }

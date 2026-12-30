@@ -1,5 +1,7 @@
 package uk.gov.business.fundingvalidator.service;
 
+import static java.util.Objects.requireNonNull;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Period;
@@ -25,9 +27,10 @@ import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
 import uk.gov.business.fundingvalidator.page.AddressNotAllowedException;
 import uk.gov.business.fundingvalidator.page.FetchStoppedException;
 import uk.gov.business.fundingvalidator.page.PageAddress;
+import uk.gov.business.fundingvalidator.reading.PageComparison;
 
 /**
- * Reads the page of every published scheme, again and again, and keeps what it finds. It changes nothing and proposes
+ * Reads the page of every published scheme, again and again, and records whether it has changed. It changes nothing and proposes
  * nothing. It does nothing at all unless a setting says how often to read them.
  */
 @Service
@@ -128,8 +131,14 @@ public class PublishedPageReader {
 
     private void read(ReadingRunPageEntity page) {
         PageFetchEntity fetch;
+        PageFetchEntity last = null;
+        PageComparison comparison = null;
         try {
             fetch = pageFetchService.fetch(page.getAddress());
+            if (fetch.getOutcome() == FetchOutcome.READ) {
+                last = queue.lastReading(page).orElse(null);
+                comparison = last == null ? null : PageComparison.between(copy(last), copy(fetch));
+            }
         } catch (FetchStoppedException e) {
             // Nothing is recorded, so the page is started again once the validator is running.
             log.info("Stopped part way through the page of a published scheme. Page: {}", page.getId());
@@ -139,10 +148,17 @@ public class PublishedPageReader {
             queue.fail(page, CheckProblem.VALIDATOR_FAILED, null);
             return;
         }
-        if (fetch.getOutcome() == FetchOutcome.READ) {
+        if (fetch.getOutcome() != FetchOutcome.READ) {
+            queue.fail(page, CheckProblem.of(fetch.getOutcome().code()), fetch.getId());
+        } else if (last == null || comparison == null) {
             queue.finish(page, fetch.getId());
         } else {
-            queue.fail(page, CheckProblem.of(fetch.getOutcome().code()), fetch.getId());
+            queue.finish(page, fetch.getId(), last.getId(), comparison);
         }
+    }
+
+    private static PageComparison.Copy copy(PageFetchEntity fetch) {
+        return new PageComparison.Copy(
+                requireNonNull(fetch.getCopy()), requireNonNull(fetch.getFinalAddress()), fetch.getFetchedAt());
     }
 }
