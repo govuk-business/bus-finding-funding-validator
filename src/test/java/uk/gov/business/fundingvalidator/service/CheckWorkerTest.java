@@ -338,7 +338,7 @@ class CheckWorkerTest extends IntegrationTestBase {
     @Test
     void checksAreDoneByThemselves() {
         assertThat(scheduledTasks.getScheduledTasks())
-                .anySatisfy(task -> assertThat(task.toString()).contains("CheckWorker.run"));
+                .anySatisfy(task -> assertThat(task.toString()).contains("BackgroundWorker.run"));
     }
 
     private UUID ask(String address) {

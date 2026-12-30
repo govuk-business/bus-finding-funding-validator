@@ -1,0 +1,512 @@
+package uk.gov.business.fundingvalidator.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.Period;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import uk.gov.business.fundingvalidator.config.PageProperties;
+import uk.gov.business.fundingvalidator.config.PublishedPagesProperties;
+import uk.gov.business.fundingvalidator.constants.CheckProblem;
+import uk.gov.business.fundingvalidator.constants.CheckState;
+import uk.gov.business.fundingvalidator.constants.FetchOutcome;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
+import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
+import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData;
+import uk.gov.business.fundingvalidator.integration.IntegrationTestBase;
+import uk.gov.business.fundingvalidator.jpa.ReadingRunEntity;
+import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
+import uk.gov.business.fundingvalidator.jpa.repository.CheckRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.DraftRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.PageFetchRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunRepository;
+import uk.gov.business.fundingvalidator.page.PageLimits;
+import uk.gov.business.fundingvalidator.page.PageReader;
+import uk.gov.business.fundingvalidator.page.SiteClient;
+import uk.gov.business.fundingvalidator.page.StandInSite;
+
+@DisplayName("Reading the pages of the published schemes")
+@ExtendWith(OutputCaptureExtension.class)
+class PublishedPageReaderTest extends IntegrationTestBase {
+
+    private static final String GRANT = "https://funding.example/grant";
+    private static final String LOAN = "https://funding.example/loan";
+    private static final Period WEEK = Period.ofDays(7);
+    private static final String CONTACT = "https://www.example.org/contact";
+    // The usual limits, without the waits.
+    private static final PageLimits QUICK = new PageLimits(
+            Duration.ofMillis(1),
+            PageLimits.USUAL.request(),
+            Duration.ofMillis(1),
+            PageLimits.USUAL.whole(),
+            PageLimits.USUAL.bytes());
+
+    @Autowired
+    private ReadingRunRepository runs;
+
+    @Autowired
+    private ReadingRunPageRepository pages;
+
+    @Autowired
+    private PageFetchRepository fetches;
+
+    @Autowired
+    private CheckRepository checks;
+
+    @Autowired
+    private DraftRepository drafts;
+
+    @Autowired
+    private PublishedPageQueue queue;
+
+    @Autowired
+    private PublishedPageReader readerAsItIsSetUp;
+
+    @Autowired
+    private PageCopyRemover remover;
+
+    @Autowired
+    private CheckQueue checkQueue;
+
+    @Autowired
+    private CheckService checkService;
+
+    @Autowired
+    private DraftService draftService;
+
+    @Autowired
+    private StandInFundingData fundingData;
+
+    @Autowired
+    private JdbcClient jdbcClient;
+
+    private StandInSite site;
+    private SiteClient client;
+    private PageFetchService fetchService;
+    private PublishedPageReader reader;
+
+    @BeforeEach
+    void start() {
+        removeAll();
+        site = new StandInSite();
+        client = site.client(CONTACT, QUICK);
+        fetchService = new PageFetchService(new PageReader(client, QUICK), fetches);
+        reader = reader(WEEK, CONTACT);
+    }
+
+    // Other tests remove every fetch, which a run would prevent.
+    @AfterEach
+    void stop() throws Exception {
+        removeAll();
+        fundingData.reset();
+        client.close();
+        site.close();
+    }
+
+    private void removeAll() {
+        pages.deleteAllInBatch();
+        runs.deleteAllInBatch();
+        checks.deleteAllInBatch();
+        drafts.deleteAllInBatch();
+        fetches.deleteAllInBatch();
+    }
+
+    @Test
+    void everyPublishedSchemeHasItsPageReadOnceInRun(CapturedOutput output) {
+        site.page(GRANT, "<h1>Growth Grant</h1>").page(LOAN, "<h1>Growth Loan</h1>");
+        fundingData.publish(
+                scheme("grant", GRANT, "open"),
+                scheme("loan", LOAN, "closed-cyclical"),
+                scheme("over", "https://funding.example/over", "closed-permanent"),
+                scheme("no-page", null, "open"));
+
+        runUntilFinished();
+
+        var run = latestRun();
+        assertThat(pagesOf(run))
+                .extracting(
+                        ReadingRunPageEntity::getAddress,
+                        ReadingRunPageEntity::getSchemeIds,
+                        ReadingRunPageEntity::getProblem)
+                .containsExactly(tuple(GRANT, List.of("grant"), null), tuple(LOAN, List.of("loan"), null));
+        assertThat(pagesOf(run)).allSatisfy(page -> {
+            assertThat(page.getStarts()).isOne();
+            assertThat(page.getFinishedAt()).isNotNull();
+        });
+        assertThat(fetches.findById(pagesOf(run).getFirst().getPageFetchId()))
+                .hasValueSatisfying(fetch -> assertThat(fetch.getCopy()).contains("Growth Grant"));
+        assertThat(output.getAll()).contains("Run: " + run.getId() + ", read: 2, could not be read: 0");
+        // It only reads. Nothing is asked of a person.
+        assertThat(checks.count()).isZero();
+        assertThat(drafts.count()).isZero();
+    }
+
+    @Test
+    void pageThatSeveralSchemesShareIsReadOnce() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(
+                scheme("grant", GRANT, "open"), scheme("same", "https://FUNDING.example/grant#apply", "open"));
+
+        runUntilFinished();
+
+        assertThat(pagesOf(latestRun()))
+                .singleElement()
+                .satisfies(page -> assertThat(page.getSchemeIds()).containsExactly("grant", "same"));
+        assertThat(fetches.count()).isOne();
+    }
+
+    @Test
+    void nextRunStartsWhenItIsDueAndNotBefore() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+
+        startedAgo(Duration.ofDays(7).minusMinutes(1));
+        reader(WEEK, CONTACT).run();
+        assertThat(runs.count()).isOne();
+
+        startedAgo(Duration.ofDays(7));
+        reader(WEEK, CONTACT).run();
+        assertThat(runs.count()).isEqualTo(2);
+    }
+
+    @Test
+    void runThatIsOverdueIsFinishedBeforeAnotherStarts() {
+        site.page(GRANT, "<p>One</p>").page(LOAN, "<p>Two</p>");
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
+        reader.run();
+        reader.run();
+        startedAgo(Duration.ofDays(30));
+
+        // As after a restart: the page that was read is not read again.
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        assertThat(runs.count()).isOne();
+        assertThat(fetches.count()).isEqualTo(2);
+        assertThat(pagesOf(latestRun()))
+                .extracting(ReadingRunPageEntity::getStarts)
+                .containsOnly(1);
+
+        var first = latestRun();
+        reader.run();
+        assertThat(runs.count()).isEqualTo(2);
+        assertThat(runs.findById(first.getId()))
+                .hasValueSatisfying(run -> assertThat(run.getFinishedAt()).isNotNull());
+    }
+
+    @Test
+    void databaseAllowsOnlyOneRunAtOnce() {
+        queue.startRun(Map.of(GRANT, List.of("grant")));
+
+        assertThat(queue.isRunDue(WEEK)).isFalse();
+        assertThatThrownBy(() -> queue.startRun(Map.of(LOAN, List.of("loan"))))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(pages.count()).isOne();
+    }
+
+    @Test
+    void siteThatFailsIsTriedThreeTimesAndTheRunThenEnds() {
+        site.on(GRANT, StandInSite.answer(503, "text/html", "Busy")).page(LOAN, "<p>Two</p>");
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
+        reader.run();
+
+        for (var wait : new Duration[] {Duration.ofMinutes(1), Duration.ofMinutes(5)}) {
+            reader.run();
+            var page = page(GRANT);
+            assertThat(page.getFinishedAt()).isNull();
+            assertThat(page.getStartAfter())
+                    .isBetween(
+                            Instant.now().plus(wait).minusSeconds(20),
+                            Instant.now().plus(wait));
+            // The others are read in the meantime, and the run does not end without it.
+            reader.run();
+            reader.run();
+            assertThat(page(LOAN).getFinishedAt()).isNotNull();
+            assertThat(latestRun().getFinishedAt()).isNull();
+            endWaits();
+        }
+        reader.run();
+        reader.run();
+
+        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.SITE_FAILED);
+        assertThat(page(GRANT).getStarts()).isEqualTo(3);
+        assertThat(latestRun().getFinishedAt()).isNotNull();
+    }
+
+    @Test
+    void pageThatIsNotThereOrCannotBeAskedForIsRecordedAndNotTriedAgain(CapturedOutput output) {
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("old", "http://funding.example/old", "open"));
+
+        runUntilFinished();
+
+        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.NOT_FOUND);
+        assertThat(page("http://funding.example/old").getProblem()).isEqualTo(CheckProblem.ADDRESS_NOT_ALLOWED);
+        assertThat(pagesOf(latestRun()))
+                .extracting(ReadingRunPageEntity::getStarts)
+                .containsOnly(1);
+        assertThat(output.getAll()).contains("read: 0, could not be read: 2").doesNotContain("funding.example/old");
+    }
+
+    @Test
+    void pageLeftPartWayThroughIsStartedAgainLaterButNotForEver() {
+        queue.startRun(Map.of(GRANT, List.of("grant")));
+        for (int i = 0; i < CheckQueue.MOST_STARTS; i++) {
+            assertThat(queue.startNext()).isPresent();
+            // Another copy of the validator could still be reading it, so it is left alone until then.
+            assertThat(queue.startNext()).isEmpty();
+            assertThat(latestRun().getFinishedAt()).isNull();
+            endWaits();
+        }
+
+        assertThat(queue.startNext()).isEmpty();
+        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.INTERRUPTED);
+        queue.startNext();
+        assertThat(latestRun().getFinishedAt()).isNotNull();
+    }
+
+    @Test
+    void onlyTheLatestToStartPageCanRecordWhatCameOfIt() {
+        queue.startRun(Map.of(GRANT, List.of("grant")));
+        var first = queue.startNext().orElseThrow();
+        endWaits();
+        queue.startNext().orElseThrow();
+
+        assertThatThrownBy(() -> queue.fail(first, CheckProblem.NOT_FOUND, null))
+                .isInstanceOf(OptimisticLockingFailureException.class);
+        assertThat(page(GRANT).getProblem()).isNull();
+    }
+
+    @Test
+    void errorInTheValidatorDoesNotStopTheRun() {
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        fetchService = new PageFetchService(null, fetches);
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        for (int i = 0; i < 3; i++) {
+            reader.run();
+            endWaits();
+        }
+        reader.run();
+
+        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.VALIDATOR_FAILED);
+        assertThat(latestRun().getFinishedAt()).isNotNull();
+    }
+
+    @Test
+    void checkThatPersonAsksForComesBeforeTheRestOfRun() {
+        site.page(GRANT, "<p>One</p>").page(LOAN, "<p>Two</p>").page("https://funding.example/new", "<h1>New</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
+        var worker = new BackgroundWorker(new CheckWorker(checkQueue, fetchService, draftService), reader);
+        worker.run();
+        worker.run();
+        var check = checkService
+                .request("https://funding.example/new", new RequestedBy("funding-admin", "token-1", "team-1"), null)
+                .check();
+
+        worker.run();
+        assertThat(checks.findById(check.id()))
+                .hasValueSatisfying(done -> assertThat(done.getState()).isEqualTo(CheckState.READY_FOR_REVIEW));
+        assertThat(page(LOAN).getFinishedAt()).isNull();
+
+        worker.run();
+        assertThat(page(LOAN).getFinishedAt()).isNotNull();
+    }
+
+    @Test
+    void schemesAreAskedForAgainOnlyAfterWaitWhenTheyCannotBeHad(CapturedOutput output) {
+        site.page(GRANT, "<p>One</p>");
+        fundingData.fail(new FundingDataNotAvailableException("The funding data API could not be read"));
+        reader.run();
+        assertThat(output.getAll()).contains("not read yet, as there is no list of them");
+
+        fundingData.reset();
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        reader.run();
+        assertThat(runs.count()).isZero();
+
+        // As after the wait.
+        reader(WEEK, CONTACT).run();
+        assertThat(runs.count()).isOne();
+    }
+
+    @Test
+    void noRunStartsWhenNothingIsPublished() {
+        reader.run();
+        assertThat(runs.count()).isZero();
+
+        // Work is looked for every few seconds, so the schemes are not asked for again until later.
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        reader.run();
+        assertThat(runs.count()).isZero();
+    }
+
+    @Test
+    void everyProblemWithPageCanBeRecorded() {
+        queue.startRun(Map.of(GRANT, List.of("grant")));
+        var run = latestRun();
+        var problems = new ArrayList<>(List.of(CheckProblem.INTERRUPTED, CheckProblem.VALIDATOR_FAILED));
+        Arrays.stream(FetchOutcome.values())
+                .filter(outcome -> outcome != FetchOutcome.READ)
+                .forEach(outcome -> problems.add(CheckProblem.of(outcome.code())));
+
+        for (var problem : problems) {
+            var page = new ReadingRunPageEntity(run.getId(), LOAN, List.of("loan"), Instant.now());
+            page.giveUp(problem, null, Instant.now());
+            assertThat(pages.findById(pages.save(page).getId()))
+                    .hasValueSatisfying(saved -> assertThat(saved.getProblem()).isEqualTo(problem));
+        }
+    }
+
+    @Test
+    void validatorThatIsStoppedWhileItWaitsForSiteLeavesThePageToBeStartedAgain() throws Exception {
+        // The page cannot be asked for until 20 seconds after the rules.
+        site.on(
+                        "https://funding.example/robots.txt",
+                        StandInSite.answer(200, "text/plain", "User-agent: *\nCrawl-delay: 20"))
+                .page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        reader.run();
+        var thread = Thread.ofPlatform().start(reader::run);
+        while (site.asked().isEmpty()) {
+            Thread.sleep(10);
+        }
+        Thread.sleep(200);
+
+        thread.interrupt();
+
+        assertThat(thread.join(Duration.ofSeconds(5))).isTrue();
+        assertThat(page(GRANT).getProblem()).isNull();
+        assertThat(page(GRANT).getFinishedAt()).isNull();
+        assertThat(fetches.count()).isZero();
+    }
+
+    @Test
+    void latestCopyIsKeptHoweverOldWhileTheSchemeIsPublished() {
+        site.page(GRANT, "<p>One</p>").page(LOAN, "<p>Two</p>");
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
+        runUntilFinished();
+        var first = latestRun();
+        startedAgo(Duration.ofDays(14));
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        runUntilFinished();
+        var second = latestRun();
+
+        // The grant's page then fails, and the loan closes for good.
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "closed-permanent"));
+        startedAgo(Duration.ofDays(7), second);
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        runUntilFinished();
+        assertThat(runs.count()).isEqualTo(3);
+        jdbcClient
+                .sql("update page_fetches set fetched_at = fetched_at - interval '200 days'")
+                .update();
+
+        remover.remove();
+
+        assertThat(hasCopy(first, GRANT)).isFalse();
+        assertThat(hasCopy(second, GRANT)).isTrue();
+        assertThat(hasCopy(first, LOAN)).isFalse();
+        assertThat(hasCopy(second, LOAN)).isFalse();
+    }
+
+    private boolean hasCopy(ReadingRunEntity run, String address) {
+        var page = pagesOf(run).stream()
+                .filter(one -> one.getAddress().equals(address))
+                .findFirst()
+                .orElseThrow();
+        return fetches.findById(page.getPageFetchId()).orElseThrow().getCopy() != null;
+    }
+
+    @Test
+    void nothingIsReadUnlessTheSettingsAreGiven(CapturedOutput output) {
+        site.page(GRANT, "<p>One</p>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+
+        // The tests set neither, as on a developer's computer.
+        readerAsItIsSetUp.run();
+        reader(null, CONTACT).run();
+        assertThat(output.getAll()).doesNotContain("SITE_CONTACT is not set");
+        reader(WEEK, "").run();
+        assertThat(output.getAll()).contains("SITE_CONTACT is not set");
+
+        assertThat(runs.count()).isZero();
+        assertThat(site.asked()).isEmpty();
+    }
+
+    private PublishedPageReader reader(@Nullable Period every, String contact) {
+        return new PublishedPageReader(
+                queue,
+                fetchService,
+                fundingData,
+                new PublishedPagesProperties(every),
+                new PageProperties(contact, Period.ofDays(90)));
+    }
+
+    private static PublishedScheme scheme(String id, @Nullable String url, String status) {
+        return new PublishedScheme(id, "Scheme " + id, "Example Council", url, status);
+    }
+
+    private void runUntilFinished() {
+        for (int i = 0; i < 20 && (runs.count() == 0 || latestRun().getFinishedAt() == null); i++) {
+            reader.run();
+        }
+        assertThat(latestRun().getFinishedAt()).isNotNull();
+    }
+
+    private ReadingRunEntity latestRun() {
+        return runs.findFirstByOrderByStartedAtDesc().orElseThrow();
+    }
+
+    private List<ReadingRunPageEntity> pagesOf(ReadingRunEntity run) {
+        return pages.findByRunIdOrderByAddress(run.getId());
+    }
+
+    private ReadingRunPageEntity page(String address) {
+        return pagesOf(latestRun()).stream()
+                .filter(page -> page.getAddress().equals(address))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private void startedAgo(Duration time) {
+        jdbcClient
+                .sql("update reading_runs set started_at = ?")
+                .param(java.sql.Timestamp.from(Instant.now().minus(time)))
+                .update();
+    }
+
+    private void startedAgo(Duration time, ReadingRunEntity run) {
+        jdbcClient
+                .sql("update reading_runs set started_at = ? where id = ?")
+                .param(java.sql.Timestamp.from(Instant.now().minus(time)))
+                .param(run.getId())
+                .update();
+    }
+
+    private void endWaits() {
+        jdbcClient.sql("update reading_run_pages set start_after = now()").update();
+    }
+}

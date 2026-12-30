@@ -112,7 +112,7 @@ class FundingDataClientTest {
         answers.put("/v1/schemes", new Answer(200, """
                         {"example": false, "count": 3, "schemes": [
                           {"id": "growth-grant", "name": "Growth Grant", "provider": "Example Council",
-                           "url": "https://example.org/growth", "type": "grant"},
+                           "url": "https://example.org/growth", "type": "grant", "status": "open"},
                           {"id": "no-page", "name": "No Page", "provider": "Example Council"},
                           {"id": "no-name", "provider": "Example Council"}
                         ]}"""));
@@ -123,8 +123,12 @@ class FundingDataClientTest {
         assertThat(published)
                 .containsExactly(
                         new PublishedScheme(
-                                "growth-grant", "Growth Grant", "Example Council", "https://example.org/growth"),
-                        new PublishedScheme("no-page", "No Page", "Example Council", null));
+                                "growth-grant",
+                                "Growth Grant",
+                                "Example Council",
+                                "https://example.org/growth",
+                                "open"),
+                        new PublishedScheme("no-page", "No Page", "Example Council", null, null));
         assertThat(tokensSent).containsExactlyEntriesOf(Map.of("/v1/schemes", "Bearer " + TOKEN));
     }
 

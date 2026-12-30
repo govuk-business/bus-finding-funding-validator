@@ -11,8 +11,10 @@ import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 public interface PageFetchRepository extends JpaRepository<PageFetchEntity, UUID> {
 
     /**
-     * Removes the copies of pages fetched at or before a time, except those of a draft's pages. How long a draft's copies
-     * are kept is not agreed yet, so they are kept until it is. The rest of each record is kept, with the page's
+     * Removes the copies of pages fetched at or before a time, except those of a draft's pages and the latest copy of
+     * each page of a published scheme. How long a draft's copies are kept is not agreed yet, so they are kept until it
+     * is. The latest copy of a published scheme's page is kept to compare the next one with, even if the page has not
+     * been read since. The schemes are those in the latest run through their pages. The rest of each record is kept, with the page's
      * fingerprint.
      *
      * @return how many copies were removed
@@ -25,6 +27,17 @@ public interface PageFetchRepository extends JpaRepository<PageFetchEntity, UUID
             and not exists (
               select 1 from checks
               where checks.page_fetch_id = page_fetches.id
-              and checks.draft_id is not null and checks.state = 'ready-for-review')""")
+              and checks.draft_id is not null and checks.state = 'ready-for-review')
+            and not exists (
+              select 1 from reading_run_pages page
+              where page.page_fetch_id = page_fetches.id
+              and page.finished_at is not null and page.problem is null
+              and page.address in (
+                select latest.address from reading_run_pages latest
+                where latest.run_id = (select id from reading_runs order by started_at desc limit 1))
+              and not exists (
+                select 1 from reading_run_pages newer
+                where newer.address = page.address and newer.finished_at > page.finished_at
+                and newer.problem is null))""")
     int removeCopiesFetchedBy(Instant time);
 }

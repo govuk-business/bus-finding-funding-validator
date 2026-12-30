@@ -67,7 +67,7 @@ sequenceDiagram
 ```
 
 1. `service/CheckService` takes the request. It holds other changes to the `checks` table while it looks for the same address and counts the person's requests, so two requests at once cannot get past either rule.
-2. `service/CheckWorker` runs by itself, a moment after it last ended, and does at most one check. It is not in a transaction.
+2. `service/BackgroundWorker` runs by itself, a moment after it last ended. It has `service/CheckWorker` do at most one check, which is not in a transaction.
 3. `service/CheckQueue` gives it the next check, and records what came of it. Each is a short transaction.
 4. A check that is started is held for four minutes, which is longer than a page and its draft can take. If nothing has been recorded by then, it was left part way through, and is started again. Until then, a new version that is taking over from an old one does not start it as well. An AI model is waited for 45 seconds at most, so that it fits within the four minutes.
 5. Each check has a version, so only the latest to start it can record what came of it.
@@ -81,6 +81,13 @@ sequenceDiagram
 5. A redirect goes back to step 2.
 6. `page/PageCopy` makes the copy, `ContactDetails` finds the email addresses and telephone numbers to take out of it, and `PersonNames` and `PageData` the names of people.
 7. What came of it is saved to `page_fetches`, whether or not the page was read. `service/PageCopyRemover` removes old copies, and with each copy what the AI reader replied about it.
+
+## How the pages of published schemes are read
+
+1. When there is no check to do, `service/BackgroundWorker` turns to `service/PublishedPageReader`. One thread does both, so a person's check comes first and no site is read for two things at once.
+2. `service/PublishedPageQueue` gives it the next page of the run that is under way. If none is left it ends the run, and says when the next is due.
+3. To start a run, the reader asks the funding data API for the published schemes. The run and its pages are then saved in one transaction, so the list of work survives a restart. The database allows only one run that has not ended.
+4. Each page is fetched as any other is, and what came of it is saved with the run. The tries, the waits and the time a page is held are those of a check.
 
 ## How a scheme's details are read
 
@@ -188,6 +195,7 @@ sequenceDiagram
 | A value is read only where the page labels it | A number or a date in a sentence can be about something else, such as a past round or the size of the whole fund. A missing value costs a person a minute. A wrong one that is marked clear may not be noticed |
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
+| The pages of published schemes are not read as checks | A check has a person who asked for it, ends in a draft and is shown to staff. A run has none of those, and would fill the list of checks each week |
 | The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
 | Which details are for which type of funding is read from the funding data API | The API marks each detail that is only for one type of funding, such as the interest rate on a loan, in its published description (`x-for-type`). The validator reads the marks with the rest of the description, so it keeps no copy of the rule that could fall out of step |
 | A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |

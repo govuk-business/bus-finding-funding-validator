@@ -665,8 +665,8 @@ class DraftResourceTest extends IntegrationTestBase {
         @Test
         void publishedSchemeAtTheSamePageIsALikelyMatch() {
             fundingData.publish(
-                    new PublishedScheme("listed-grant", "Listed Under Another Name", "Someone", PAGE + "/"),
-                    new PublishedScheme("energy-grant", "Energy Efficiency Grant", "Example Council", null));
+                    new PublishedScheme("listed-grant", "Listed Under Another Name", "Someone", PAGE + "/", "open"),
+                    new PublishedScheme("energy-grant", "Energy Efficiency Grant", "Example Council", null, "open"));
             UUID draftId = draftFrom(PAGE);
 
             assertThat(draft(draftId).likelyMatches().published())
@@ -683,12 +683,13 @@ class DraftResourceTest extends IntegrationTestBase {
             UUID draftId = draftFrom(PAGE);
             fundingData.publish(
                     new PublishedScheme(
-                            "growth-grant-hub", "Growth Grants", "Growth Hub", "https://hub.example/growth"),
+                            "growth-grant-hub", "Growth Grants", "Growth Hub", "https://hub.example/growth", "open"),
                     new PublishedScheme(
                             "example-growth-grant",
                             "Growth Grant (2027)",
                             "Example City Council",
-                            "https://example.org/growth"));
+                            "https://example.org/growth",
+                            "open"));
 
             assertThat(draft(draftId).likelyMatches().published())
                     .extracting(LikelyMatches.Published::id, LikelyMatches.Published::reason)
@@ -720,7 +721,11 @@ class DraftResourceTest extends IntegrationTestBase {
         @Test
         void draftWithNoLikelyMatchSaysSo() {
             fundingData.publish(new PublishedScheme(
-                    "energy-grant", "Energy Efficiency Grant", "Example Council", "https://example.org/energy"));
+                    "energy-grant",
+                    "Energy Efficiency Grant",
+                    "Example Council",
+                    "https://example.org/energy",
+                    "open"));
             UUID draftId = draftFrom(OTHER_PAGE);
             draftFrom(PAGE);
 
@@ -758,8 +763,8 @@ class DraftResourceTest extends IntegrationTestBase {
                     .param("id", draftId)
                     .update();
             fundingData.publish(
-                    new PublishedScheme("growth", "Growth Grant", "Someone", null),
-                    new PublishedScheme("shop-front", "Shop Front Grant", "Someone", null));
+                    new PublishedScheme("growth", "Growth Grant", "Someone", null, "open"),
+                    new PublishedScheme("shop-front", "Shop Front Grant", "Someone", null, "open"));
 
             assertThat(draft(draftId).likelyMatches().published())
                     .extracting(LikelyMatches.Published::id)
@@ -772,9 +777,10 @@ class DraftResourceTest extends IntegrationTestBase {
             correct(draftId, "url", "https://example.org/the-grant");
             correct(draftId, "provider", "Other Body");
             fundingData.publish(
-                    new PublishedScheme("at-the-page", "Something Else", "Someone", "https://example.org/the-grant"),
-                    new PublishedScheme("other-body", "Growth Grant", "Other Body", null),
-                    new PublishedScheme("example", "Growth Grant", "Example Council", null));
+                    new PublishedScheme(
+                            "at-the-page", "Something Else", "Someone", "https://example.org/the-grant", "open"),
+                    new PublishedScheme("other-body", "Growth Grant", "Other Body", null, "open"),
+                    new PublishedScheme("example", "Growth Grant", "Example Council", null, "open"));
 
             assertThat(draft(draftId).likelyMatches().published())
                     .extracting(LikelyMatches.Published::id, LikelyMatches.Published::reason)
@@ -789,9 +795,9 @@ class DraftResourceTest extends IntegrationTestBase {
             UUID draftId = draftFrom(PAGE);
             var published = new ArrayList<PublishedScheme>();
             for (int i = 10; i < 22; i++) {
-                published.add(new PublishedScheme("grant-" + i, "Growth Grant Scheme", "Someone", null));
+                published.add(new PublishedScheme("grant-" + i, "Growth Grant Scheme", "Someone", null, "open"));
             }
-            published.add(new PublishedScheme("exact", "Growth Grant", "Someone", null));
+            published.add(new PublishedScheme("exact", "Growth Grant", "Someone", null, "open"));
             fundingData.publish(published.toArray(PublishedScheme[]::new));
 
             assertThat(draft(draftId).likelyMatches().published())

@@ -1,9 +1,9 @@
 package uk.gov.business.fundingvalidator.service;
 
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.FetchOutcome;
@@ -14,10 +14,7 @@ import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.page.FetchStoppedException;
 import uk.gov.business.fundingvalidator.page.NoSiteContactException;
 
-/**
- * Does the checks, in the background and one after another. Each run does at most one, and the next run is a moment
- * after it ends. So no site is ever read for two checks at once.
- */
+/** Does the checks that people have asked for. Each run does at most one. {@link BackgroundWorker} runs it. */
 @Service
 public class CheckWorker {
 
@@ -33,16 +30,17 @@ public class CheckWorker {
         this.draftService = draftService;
     }
 
-    @Scheduled(
-            initialDelayString = "${funding-validator.checks.first-looked-for-after}",
-            fixedDelayString = "${funding-validator.checks.looked-for-every}")
-    public void run() {
+    /** @return whether there was a check to do */
+    public boolean run() {
         try {
-            queue.startNext().ifPresent(this::check);
+            Optional<CheckEntity> next = queue.startNext();
+            next.ifPresent(this::check);
+            return next.isPresent();
         } catch (RuntimeException e) {
             // Not thrown again, so that this is the only report of it. A check left part way through is started again
             // by a later run.
             log.error("A check could not be started, or what came of it could not be recorded", e);
+            return true;
         }
     }
 
