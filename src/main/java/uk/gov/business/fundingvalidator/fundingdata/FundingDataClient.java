@@ -84,7 +84,7 @@ public class FundingDataClient implements FundingDataSource {
             String provider = text(scheme, "provider");
             // The API always gives these. One that does not cannot be matched, so it is left out.
             if (id != null && name != null && provider != null) {
-                published.add(new PublishedScheme(id, name, provider, text(scheme, "url")));
+                published.add(new PublishedScheme(id, name, provider, text(scheme, "url"), text(scheme, "status")));
             }
         }
         return published;

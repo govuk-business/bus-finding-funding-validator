@@ -202,6 +202,18 @@ A page that cannot be read is a result to record, not an error:
 | `not-readable` | Not a web page, such as a PDF, or a page with no text until its scripts run |
 | `too-many-redirects` | More than five |
 
+## Reading the pages of published schemes
+
+The validator can go through the pages of the published schemes by itself, so that later work can tell when one has changed. For now it only reads them and keeps what it finds. It changes nothing and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
+
+It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's computer does not read outside sites by accident. `P7D` reads them every week. It also needs `SITE_CONTACT` and the settings for the funding data API.
+
+- **A run** starts with the list of schemes from the funding data API. It leaves out any that have closed for good. A page that several schemes share is read once. The first run starts as soon as the setting is given, and each later one that long after the one before it started. Only one is under way at once.
+- **Each page** is fetched as [any other](#fetching-a-page), one at a time, and tried again as a [check](#checks) is. A check that a person has asked for comes first, so it waits for one page at most.
+- **If the validator stops** part way through a run, it carries on where it stopped.
+- **If there is no list of schemes**, because the API cannot be read or nothing is published, it asks again ten minutes later.
+- **What came of it** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other: see `PAGE_COPIES_KEPT_FOR`. If the setting is taken away, the latest copies stay.
+
 ## Reading a scheme's details
 
 `SchemeReader` picks out a scheme's details from the copy of any funding page. It uses code only, and fetches nothing. What it reads goes into a [draft](#drafts).
@@ -495,7 +507,8 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
-| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
+| `PUBLISHED_PAGES_READ_EVERY` | How often to [read the pages of the published schemes](#reading-the-pages-of-published-schemes), such as `P7D` for every week. A day at least. They are not read unless it is set |
+| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them, or the latest copy of a published scheme's page. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
 | `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` and `gemini` choose one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |
 | `ANTHROPIC_API_KEY` | The key for `AI_READER=anthropic`, which is off without it. It is never logged. On its own it switches nothing on |
 | `ANTHROPIC_MODEL` | The model to ask: `claude-opus-5-5` unless set. The validator does not start with a model whose price it does not know. Check how long the supplier keeps what it is sent before choosing another: `claude-opus-5-6` needs it to be kept for 30 days |

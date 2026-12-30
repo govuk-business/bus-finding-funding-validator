@@ -27,6 +27,10 @@ funding-validator:
     # How long after the validator starts old copies are first removed, and how long between each time after that.
     first-removal-after: 1m
     removed-every: 6h
+  published-pages:
+    # How long after one run through the pages of the published schemes starts the next one does, such as P7D for every
+    # week. They are not read unless it is set.
+    read-every: ${PUBLISHED_PAGES_READ_EVERY:}
   funding-data:
     # The funding data API, which says what a scheme is and the values it can have. Without it no draft is built.
     # A token with the role that reads, and no other.
@@ -49,7 +53,8 @@ funding-validator:
     gemini-key: ${GEMINI_API_KEY:}
     gemini-model: ${GEMINI_MODEL:gemini-4-carbon}
   checks:
-    # How long after the validator starts it first looks for a check to do, and how long after each one ends.
+    # How long after the validator starts it first looks for a page to fetch, and how long after each one ends. A check
+    # comes before the page of a published scheme.
     first-looked-for-after: 5s
     looked-for-every: 2s
 
@@ -57,7 +62,7 @@ spring:
   application:
     name: bus-finding-funding-validator
 
-  # One for the checks, which can take minutes each, and one for the other tasks the validator runs by itself.
+  # One for fetching pages, which can take minutes each, and one for the other tasks the validator runs by itself.
   task:
     scheduling:
       pool:

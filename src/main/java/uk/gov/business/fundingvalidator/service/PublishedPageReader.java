@@ -1,0 +1,148 @@
+package uk.gov.business.fundingvalidator.service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.Period;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.stereotype.Service;
+import uk.gov.business.fundingvalidator.config.PageProperties;
+import uk.gov.business.fundingvalidator.config.PublishedPagesProperties;
+import uk.gov.business.fundingvalidator.constants.CheckProblem;
+import uk.gov.business.fundingvalidator.constants.FetchOutcome;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataSource;
+import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
+import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
+import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
+import uk.gov.business.fundingvalidator.page.AddressNotAllowedException;
+import uk.gov.business.fundingvalidator.page.FetchStoppedException;
+import uk.gov.business.fundingvalidator.page.PageAddress;
+
+/**
+ * Reads the page of every published scheme, again and again, and keeps what it finds. It changes nothing and proposes
+ * nothing. It does nothing at all unless a setting says how often to read them.
+ */
+@Service
+public class PublishedPageReader {
+
+    private static final Logger log = LoggerFactory.getLogger(PublishedPageReader.class);
+
+    // A scheme that has closed for good will not change again. One that is closed until its next round will.
+    private static final String CLOSED_FOR_GOOD = "closed-permanent";
+
+    // How long to wait before asking for the schemes again, if they could not be had. Work is looked for every few
+    // seconds, which is too often to ask.
+    private static final Duration UNTIL_ASKED_AGAIN = Duration.ofMinutes(10);
+
+    private final PublishedPageQueue queue;
+    private final PageFetchService pageFetchService;
+    private final FundingDataSource fundingData;
+    private final @Nullable Period readEvery;
+
+    // Only the one thread that does the work uses it.
+    private Instant notAskedBefore = Instant.MIN;
+
+    public PublishedPageReader(
+            PublishedPageQueue queue,
+            PageFetchService pageFetchService,
+            FundingDataSource fundingData,
+            PublishedPagesProperties properties,
+            PageProperties pageProperties) {
+        this.queue = queue;
+        this.pageFetchService = pageFetchService;
+        this.fundingData = fundingData;
+        boolean canFetch = !pageProperties.contact().isEmpty();
+        this.readEvery = canFetch ? properties.readEvery() : null;
+        if (properties.readEvery() != null && !canFetch) {
+            log.warn("The pages of published schemes are not read, because SITE_CONTACT is not set");
+        }
+    }
+
+    /** Reads the next page of the run that is under way, or starts a run if it is time to. */
+    public void run() {
+        if (readEvery == null) {
+            return;
+        }
+        try {
+            queue.startNext().ifPresentOrElse(this::read, () -> startRunIfDue(readEvery));
+        } catch (OptimisticLockingFailureException e) {
+            // This one took so long that the page was started again, so what came of it is not wanted.
+            log.info("The page of a published scheme was started again before this ended");
+        } catch (RuntimeException e) {
+            // Not thrown again, so that this is the only report of it. A page left part way through is started again.
+            log.error("The page of a published scheme could not be read, or what came of it recorded", e);
+        }
+    }
+
+    private void startRunIfDue(Period every) {
+        if (Instant.now().isBefore(notAskedBefore) || !queue.isRunDue(every)) {
+            return;
+        }
+        notAskedBefore = Instant.now().plus(UNTIL_ASKED_AGAIN);
+        Map<String, List<String>> schemesByAddress;
+        try {
+            // It gives up within seconds, as a person's check could be waiting for this to end.
+            schemesByAddress = schemesByAddress(fundingData.published());
+        } catch (FundingDataNotSetUpException e) {
+            log.error("The pages of published schemes are not read. {}", e.getMessage());
+            return;
+        } catch (FundingDataNotAvailableException e) {
+            log.error("The pages of published schemes are not read yet, as there is no list of them", e);
+            return;
+        }
+        // If nothing is published, the first schemes are not left until the next run is due.
+        if (!schemesByAddress.isEmpty()) {
+            queue.startRun(schemesByAddress);
+        }
+    }
+
+    private static Map<String, List<String>> schemesByAddress(List<PublishedScheme> schemes) {
+        var schemesByAddress = new LinkedHashMap<String, List<String>>();
+        for (PublishedScheme scheme : schemes) {
+            if (scheme.url() != null && !CLOSED_FOR_GOOD.equals(scheme.status())) {
+                schemesByAddress
+                        .computeIfAbsent(asItIsAskedFor(scheme.url()), _ -> new ArrayList<>())
+                        .add(scheme.id());
+            }
+        }
+        return schemesByAddress;
+    }
+
+    // Two schemes can have the same page written in two ways. An address that cannot be asked for is kept as it is, so
+    // that the run records why its page was not read.
+    private static String asItIsAskedFor(String address) {
+        try {
+            return PageAddress.of(address).toString();
+        } catch (AddressNotAllowedException _) {
+            return address;
+        }
+    }
+
+    private void read(ReadingRunPageEntity page) {
+        PageFetchEntity fetch;
+        try {
+            fetch = pageFetchService.fetch(page.getAddress());
+        } catch (FetchStoppedException e) {
+            // Nothing is recorded, so the page is started again once the validator is running.
+            log.info("Stopped part way through the page of a published scheme. Page: {}", page.getId());
+            return;
+        } catch (RuntimeException e) {
+            log.error("Unexpected error with the page of a published scheme. Page: {}", page.getId(), e);
+            queue.fail(page, CheckProblem.VALIDATOR_FAILED, null);
+            return;
+        }
+        if (fetch.getOutcome() == FetchOutcome.READ) {
+            queue.finish(page, fetch.getId());
+        } else {
+            queue.fail(page, CheckProblem.of(fetch.getOutcome().code()), fetch.getId());
+        }
+    }
+}

@@ -25,16 +25,16 @@ public class CheckQueue {
     private static final Logger log = LoggerFactory.getLogger(CheckQueue.class);
 
     // How long to wait before each further try. So a page is tried three times in all.
-    private static final List<Duration> WAITS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5));
+    static final List<Duration> WAITS = List.of(Duration.ofMinutes(1), Duration.ofMinutes(5));
 
     // How long after a check is started it is taken to have been left part way through. A page takes two minutes at
     // most. Reading the funding data API takes a minute at most, and building the draft seconds. An AI model takes
     // 45 seconds at most, which AiReaderProperties sees to.
     // Until then, a second copy of the validator does not start it as well, as when a new version takes over.
-    private static final Duration HELD_FOR = Duration.ofMinutes(4);
+    static final Duration HELD_FOR = Duration.ofMinutes(4);
 
     // A check that was left part way through is started again, but not for ever: it could be what stops the validator.
-    private static final int MOST_STARTS = 5;
+    static final int MOST_STARTS = 5;
 
     private final CheckRepository repository;
 
