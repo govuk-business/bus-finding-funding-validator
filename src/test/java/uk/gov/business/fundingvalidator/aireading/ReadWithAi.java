@@ -29,18 +29,24 @@ final class ReadWithAi {
 
     private ReadWithAi() {}
 
-    public static void main(String[] files) throws IOException {
-        String key = setting("ANTHROPIC_API_KEY", "");
+    public static void main(String[] files) throws Exception {
+        boolean gemini = setting("AI_READER", "anthropic").equals("gemini");
+        String keyName = gemini ? "GEMINI_API_KEY" : "ANTHROPIC_API_KEY";
+        String key = setting(keyName, "");
         if (key.isEmpty() || files.length == 0) {
-            System.err.println("Set ANTHROPIC_API_KEY, and give one page or more");
+            System.err.println("Set " + keyName + ", and give one page or more");
             System.exit(1);
         }
-        String model = setting("ANTHROPIC_MODEL", AnthropicAiReader.USUAL_MODEL);
+        Duration timeLimit = Duration.ofSeconds(45);
         List<Sector> sectors = StandInFundingData.real().sectors();
         long cost = 0;
         int notRead = 0;
         var json = JsonMapper.builder().build();
-        try (var reader = new AnthropicAiReader(key, model, Duration.ofSeconds(45), json)) {
+        AiReader reader = gemini
+                ? new GeminiAiReader(key, setting("GEMINI_MODEL", GeminiAiReader.USUAL_MODEL), timeLimit, json)
+                : new AnthropicAiReader(
+                        key, setting("ANTHROPIC_MODEL", AnthropicAiReader.USUAL_MODEL), timeLimit, json);
+        try {
             for (String file : files) {
                 Path path = Path.of(file);
                 String text = PageText.of(Copies.of(Files.readString(path), ADDRESS));
@@ -67,6 +73,8 @@ final class ReadWithAi {
                     print("Right answer", right, text, sectors);
                 }
             }
+        } finally {
+            ((AutoCloseable) reader).close();
         }
         System.out.printf("%n%d pages, %d not read, %.2f US cents in all%n", files.length, notRead, cost / 1e4);
     }

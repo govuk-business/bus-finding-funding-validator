@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import javax.net.ssl.SSLHandshakeException;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.constants.AiOutcome;
 
@@ -38,24 +37,14 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
     /** The one that is used unless a setting says otherwise. */
     public static final String USUAL_MODEL = "claude-opus-5-5";
 
-    /** US dollars for a million tokens, which is the same as millionths of a dollar for one token. */
-    private record Price(double request, double reply) {}
-
     // From Anthropic's price list on 29 December 2026. Haiku costs more for a request of over 100,000 tokens, which the
     // longest page that can be sent is well within. A model is only added with its price, as spending is counted by it.
-    private static final Map<String, Price> PRICES = Map.of(
-            "claude-opus-5-5", new Price(4, 20),
-            "claude-opus-5-6", new Price(4, 20),
-            "claude-sonnet-5-5", new Price(2, 10),
-            "claude-sonnet-5-6", new Price(2, 10),
-            "claude-haiku-5-5", new Price(0.10, 0.50));
-
-    // Room for a page that names many places, each with its sentence, and for the model's thinking, which counts as
-    // well.
-    private static final long LONGEST_REPLY = 8000;
-
-    // Fewer characters to a token than English has, so that a cost that has to be guessed is not guessed too low.
-    private static final int CHARACTERS_IN_TOKEN = 2;
+    private static final Map<String, ModelCall.Price> PRICES = Map.of(
+            "claude-opus-5-5", new ModelCall.Price(4, 20),
+            "claude-opus-5-6", new ModelCall.Price(4, 20),
+            "claude-sonnet-5-5", new ModelCall.Price(2, 10),
+            "claude-sonnet-5-6", new ModelCall.Price(2, 10),
+            "claude-haiku-5-5", new ModelCall.Price(0.10, 0.50));
 
     // The key or the model's name is wrong. What the supplier says of these does not depend on what was sent.
     private static final Set<Integer> SETTING_IS_WRONG = Set.of(401, 403, 404);
@@ -63,7 +52,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
 
     private final AnthropicClient client;
     private final String model;
-    private final Price price;
+    private final ModelCall.Price price;
     private final JsonMapper jsonMapper;
 
     public AnthropicAiReader(String key, String model, Duration timeLimit, JsonMapper jsonMapper) {
@@ -72,7 +61,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
 
     /** @param address where to send requests in place of Anthropic, for tests */
     AnthropicAiReader(String key, String model, Duration timeLimit, JsonMapper jsonMapper, @Nullable String address) {
-        Price known = PRICES.get(model);
+        ModelCall.Price known = PRICES.get(model);
         if (known == null) {
             throw new IllegalArgumentException("There is no price for the model " + model);
         }
@@ -119,7 +108,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
     }
 
     private AiAnswer answer(Message message) {
-        long cost = cost(message.usage().inputTokens(), message.usage().outputTokens());
+        long cost = price.cost(message.usage().inputTokens(), message.usage().outputTokens());
         StopReason stopped = message.stopReason().orElse(null);
         if (StopReason.REFUSAL.equals(stopped)) {
             throw new AiNotReadException(AiOutcome.DECLINED, "The model declined to read the page", cost);
@@ -131,7 +120,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
             throw new AiNotReadException(AiOutcome.FAILED, "The model stopped before the end: " + stopped, cost);
         }
         return new AiAnswer(
-                reply(message, cost),
+                ModelCall.reply(words(message), cost, jsonMapper),
                 message.model().asString(),
                 AiInstructions.VERSION,
                 Math.toIntExact(message.usage().inputTokens()),
@@ -145,7 +134,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
                 .forEach((name, value) -> schema.putAdditionalProperty(name, JsonValue.from(value)));
         return MessageCreateParams.builder()
                 .model(model)
-                .maxTokens(LONGEST_REPLY)
+                .maxTokens(ModelCall.LONGEST_REPLY)
                 .system(AiInstructions.TEXT)
                 .addUserMessage(page)
                 .outputConfig(OutputConfig.builder()
@@ -158,28 +147,11 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
                 .build();
     }
 
-    private AiReply reply(Message message, long cost) {
-        String json = message.content().stream()
+    private static String words(Message message) {
+        return message.content().stream()
                 .flatMap(block -> block.text().stream())
                 .map(text -> text.text())
                 .collect(Collectors.joining());
-        try {
-            // The database cannot keep this character, and no page has it. See PageCopy.
-            if (json.contains("\\u0000")) {
-                throw notInFormat(cost);
-            }
-            AiReply reply = jsonMapper.readValue(json, AiReply.class);
-            if (reply != null) {
-                return reply;
-            }
-        } catch (JacksonException e) {
-            // Why is not kept, as it could repeat words of the reply.
-        }
-        throw notInFormat(cost);
-    }
-
-    private static AiNotReadException notInFormat(long cost) {
-        return new AiNotReadException(AiOutcome.FAILED, "The model's reply is not in the set format", cost);
     }
 
     // Anthropic answered with an error, which it does not charge for.
@@ -215,15 +187,7 @@ public final class AnthropicAiReader implements AiReader, AutoCloseable {
     }
 
     private long mostItCouldCost(AiRequest request, String page) {
-        int format = jsonMapper
-                .writeValueAsString(AiInstructions.format(request.sectors()))
-                .length();
-        return cost((AiInstructions.TEXT.length() + page.length() + format) / CHARACTERS_IN_TOKEN, LONGEST_REPLY);
-    }
-
-    // In millionths of a dollar, rounded up.
-    private long cost(long requestTokens, long replyTokens) {
-        return (long) Math.ceil(requestTokens * price.request() + replyTokens * price.reply());
+        return ModelCall.mostItCouldCost(request, page, price, jsonMapper);
     }
 
     @Override

@@ -1,8 +1,8 @@
 package uk.gov.business.fundingvalidator.aireading;
 
 /**
- * Reads the text of one page and says what it gives for a few data items, in a set format. There are three: one that
- * is switched off, a made-up one that calls nothing, and one that asks a model from Anthropic.
+ * Reads the text of one page and says what it gives for a few data items, in a set format. There are four: one that
+ * is switched off, a made-up one that calls nothing, and one each for asking a model from Anthropic and from Google.
  */
 public interface AiReader {
 

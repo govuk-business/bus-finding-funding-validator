@@ -253,13 +253,16 @@ If the site's layout changes, its rules find nothing and the general rules still
 
 A second reader, beside the code. It reads the words of one page that the validator already holds, and suggests values for a person to check. It fetches nothing, follows no links and decides nothing. The work is planned in [FF-228](https://gov-uk.atlassian.net/browse/FF-228).
 
-It is switched off unless `AI_READER` says otherwise, and stays off on Heroku until there is an approved route to a model ([FF-286](https://gov-uk.atlassian.net/browse/FF-286)). There are three readers behind one interface, `aireading/AiReader`:
+It is switched off unless `AI_READER` says otherwise, and stays off on Heroku until there is an approved route to a model ([FF-286](https://gov-uk.atlassian.net/browse/FF-286)). There are four readers behind one interface, `aireading/AiReader`:
 
 | `AI_READER` | Reader | What it does |
 | ----------- | ------ | ------------ |
 | `off`, or not set | `SwitchedOffAiReader` | Nothing is sent, nothing is saved, and nothing saved earlier is used. A draft is exactly as it was before there was an AI reader |
 | `made-up` | `MadeUpAiReader` | Calls nothing. It reads with a few fixed rules, for tests and for trying the validator on a developer's computer. What it suggests is often wrong, and it is recorded as the model `made-up` |
 | `anthropic` | `AnthropicAiReader` | Sends the words of the page to a model from Anthropic, through Anthropic's own Java library. It costs money. Without `ANTHROPIC_API_KEY` it is off, and the log says so |
+| `gemini` | `GeminiAiReader` | The same with a Gemini model from Google, by calling Google's service directly. It is for a developer's computer only, to compare models from two suppliers. Without `GEMINI_API_KEY` it is off, and the log says so |
+
+One reader is used at a time. Two never vote on an answer.
 
 Everything particular to a supplier is in its own reader. The instructions and the format of the reply are in `aireading/AiInstructions`, and are the same for any model. Change its version with any change to them.
 
@@ -318,7 +321,7 @@ A call is not made again. To try again, check the page again.
 
 ### What it costs
 
-The cost of each call is worked out from the supplier's prices, which are in `AnthropicAiReader`, and saved in `ai_calls`. When the total for the month, in UTC, reaches `AI_READER_MONTHLY_LIMIT`, no more calls are made until the next month. Checks are done one at a time, so the most that can be spent over the limit is the cost of one call. A call that took too long is counted as the most it could have cost, as nothing says what was charged. Deleting a draft does not take away what was spent on it.
+The cost of each call is worked out from the supplier's prices, which are in `AnthropicAiReader` and `GeminiAiReader`, and saved in `ai_calls`. When the total for the month, in UTC, reaches `AI_READER_MONTHLY_LIMIT`, no more calls are made until the next month. Checks are done one at a time, so the most that can be spent over the limit is the cost of one call. A call that took too long is counted as the most it could have cost, as nothing says what was charged. Deleting a draft does not take away what was spent on it.
 
 The limit is the validator's own count. Set a limit on the supplier's account as well.
 
@@ -334,6 +337,8 @@ scripts/read-with-ai.sh test-set/made-up/total-and-share.html
 
 It asks for the key and does not show it. For a [made-up page](test-set/README.md#the-made-up-pages) it prints the right answer as well. What it spends does not count towards the validator's monthly limit.
 
+To read the same pages with a Gemini model, put `AI_READER=gemini` before the command. `ANTHROPIC_MODEL` and `GEMINI_MODEL` choose another model.
+
 To have the validator use it, set the key in the terminal the validator is started from:
 
 ```sh
@@ -341,7 +346,11 @@ read -s ANTHROPIC_API_KEY && export ANTHROPIC_API_KEY
 export AI_READER=anthropic
 ```
 
-The words of every page that is checked are then sent to Anthropic. Whether that is allowed for pages from outside sites is one of the questions in FF-286.
+For a Gemini model, use `GEMINI_API_KEY` and `AI_READER=gemini`.
+
+The words of every page that is checked are then sent to that supplier. Whether that is allowed for pages from outside sites is one of the questions in FF-286. Until it is answered, send only the made-up pages.
+
+**Before you use a Google key,** check that its project has billing switched on, and set a monthly spend cap for the project in Google AI Studio. Google says that content sent under its free use is used to improve its products, and can be read by people. For paid use it says that content is not used to improve its products, and that it keeps prompts and replies for up to 55 days to look for misuse. The reader asks Google not to add them to the account's own logs as well.
 
 To read one more data item, add a part to `AiReply`, its check to `AiReplyCheck` and its line to `DraftBuilder`, each by name and with tests.
 
@@ -488,9 +497,11 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
 | `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
-| `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` chooses the one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |
+| `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` and `gemini` choose one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |
 | `ANTHROPIC_API_KEY` | The key for `AI_READER=anthropic`, which is off without it. It is never logged. On its own it switches nothing on |
 | `ANTHROPIC_MODEL` | The model to ask: `claude-opus-5-5` unless set. The validator does not start with a model whose price it does not know. Check how long the supplier keeps what it is sent before choosing another: `claude-opus-5-6` needs it to be kept for 30 days |
+| `GEMINI_API_KEY` | The key for `AI_READER=gemini`, which is off without it. It is never logged. On its own it switches nothing on. For a developer's computer only |
+| `GEMINI_MODEL` | The Gemini model to ask: `gemini-4-carbon` unless set. The validator does not start with a model whose price it does not know |
 | `AI_READER_TIME_LIMIT` | The longest to wait for a model: `40s` unless set, and `45s` at most, as a check has only so long to finish |
 | `AI_READER_LONGEST_PAGE` | The most characters of a page that are sent: 100000 unless set, and 150000 at most. A longer page is not sent |
 | `AI_READER_MONTHLY_LIMIT` | The most to spend on a model in a month, in US dollars: 10 unless set. See [What it costs](#what-it-costs) |

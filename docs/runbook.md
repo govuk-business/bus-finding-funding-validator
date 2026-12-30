@@ -151,9 +151,9 @@ It stops as it starts, with a message that names the setting, if:
 - `FUNDING_DATA_API_ADDRESS` is not a secure web address with no path
 - `FUNDING_DATA_API_TOKEN` has spaces or line breaks in it. The message never repeats the token
 - `PAGE_COPIES_KEPT_FOR` is less than a day, or is not a length of time
-- `AI_READER` is set to anything but `off`, `made-up` or `anthropic`. Leave it unset on Heroku
-- `AI_READER_TIME_LIMIT`, `AI_READER_LONGEST_PAGE` or `AI_READER_MONTHLY_LIMIT` is out of range, or `ANTHROPIC_MODEL` is not one the validator knows the price of
-- `ANTHROPIC_API_KEY` has spaces or line breaks in it. The message never repeats the key
+- `AI_READER` is set to anything but `off`, `made-up`, `anthropic` or `gemini`. Leave it unset on Heroku
+- `AI_READER_TIME_LIMIT`, `AI_READER_LONGEST_PAGE` or `AI_READER_MONTHLY_LIMIT` is out of range, or `ANTHROPIC_MODEL` or `GEMINI_MODEL` is not one the validator knows the price of
+- `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` has spaces or line breaks in it. The message never repeats the key
 - `DATABASE_URL` cannot be read. The message never repeats the password
 
 Heroku also stops it if it has not started listening within 60 seconds. If a migration fails, the release step fails and Heroku keeps the version that was live. The deploy job's log has the release step's log, and `heroku releases:output -a bus-find-funding-validator` shows it too.
