@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -33,6 +35,7 @@ import uk.gov.business.fundingvalidator.constants.PageResult;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
 import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData;
+import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData.PageUnchanged;
 import uk.gov.business.fundingvalidator.integration.IntegrationTestBase;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
@@ -220,6 +223,90 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         // There is then nothing to compare the next one with.
         runAgain();
         assertThat(page(GRANT).getResult()).isEqualTo(PageResult.FIRST_READING);
+    }
+
+    @Test
+    void apiIsToldOnlyOfPagesThatHaveNotChanged() {
+        String gone = "https://funding.example/gone";
+        site.page(GRANT, "<h1>Growth Grant</h1>")
+                .page(LOAN, "<h1>Growth Loan</h1>")
+                .page(gone, "<h1>Gone</h1>");
+        String written = "https://FUNDING.example/grant#apply";
+        fundingData.publish(
+                scheme("grant", GRANT, "open"),
+                scheme("same", written, "open"),
+                scheme("over", GRANT, "closed-permanent"),
+                scheme("loan", LOAN, "open"),
+                scheme("gone", gone, "open"));
+        runUntilFinished();
+        // Read for the first time, so there is nothing to say yet
+        assertThat(fundingData.unchanged()).isEmpty();
+
+        site.page(LOAN, "<h1>Growth Loan</h1><p>Closed</p>");
+        site.on(gone, StandInSite.answer(404, "text/html", "Gone"));
+        runAgain();
+
+        var today = LocalDate.now(ZoneId.of("Europe/London"));
+        // Each with the address as the API publishes it
+        assertThat(fundingData.unchanged())
+                .containsExactly(new PageUnchanged("grant", GRANT, today), new PageUnchanged("same", written, today));
+    }
+
+    @Test
+    void schemeThatIsMovedClosedRemovedOrAddedDuringTheRunIsLeftOut() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(
+                scheme("grant", GRANT, "open"),
+                scheme("moved", GRANT, "open"),
+                scheme("closed", GRANT, "open"),
+                scheme("removed", GRANT, "open"));
+        runUntilFinished();
+        startedAgo(Duration.ofDays(7));
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        fundingData.publish(
+                scheme("grant", GRANT, "open"),
+                scheme("moved", LOAN, "open"),
+                scheme("closed", GRANT, "closed-permanent"),
+                scheme("added", GRANT, "open"));
+
+        runUntilFinished();
+
+        assertThat(fundingData.unchanged()).extracting(PageUnchanged::schemeId).containsExactly("grant");
+    }
+
+    @Test
+    void refusalByTheApiDoesNotStopTheRunOrTheOtherSchemes(CapturedOutput output) {
+        site.page(GRANT, "<h1>Growth Grant</h1>").page(LOAN, "<h1>Growth Loan</h1>");
+        fundingData.publish(
+                scheme("grant", GRANT, "open"), scheme("same", GRANT, "open"), scheme("loan", LOAN, "open"));
+        runUntilFinished();
+        fundingData.refuseUnchangedFor("grant");
+
+        runAgain();
+
+        assertThat(fundingData.unchanged()).extracting(PageUnchanged::schemeId).containsExactly("same", "loan");
+        assertThat(pagesOf(latestRun()))
+                .extracting(ReadingRunPageEntity::getResult)
+                .containsOnly(PageResult.NO_CHANGE);
+        assertThat(output.getAll()).contains("a scheme's page has not changed. Scheme: grant");
+    }
+
+    @Test
+    void resultIsKeptIfTheApiCannotBeReached() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        startedAgo(Duration.ofDays(7));
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        fundingData.fail(new FundingDataNotAvailableException("Not there"));
+
+        runUntilFinished();
+
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.NO_CHANGE);
+        assertThat(page(GRANT).getStarts()).isOne();
+        assertThat(fundingData.unchanged()).isEmpty();
     }
 
     @Test

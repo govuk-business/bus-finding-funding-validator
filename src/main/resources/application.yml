@@ -33,7 +33,7 @@ funding-validator:
     read-every: ${PUBLISHED_PAGES_READ_EVERY:}
   funding-data:
     # The funding data API, which says what a scheme is and the values it can have. Without it no draft is built.
-    # A token with the role that reads, and no other.
+    # A token that can read, and record that a page has not changed. It cannot change a scheme.
     address: ${FUNDING_DATA_API_ADDRESS:}
     token: ${FUNDING_DATA_API_TOKEN:}
   ai-reader:

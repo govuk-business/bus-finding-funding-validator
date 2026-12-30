@@ -12,7 +12,7 @@ flowchart LR
     admin -- "asks for a check,<br/>reads the draft" --> validator["Funding validator<br/>this repository"]
     validator --> database[("Postgres<br/>the working database")]
     validator -. "fetches the page" .-> site["A funding provider's site"]
-    validator -. "reads schemes and lists" .-> api["Funding data API"]
+    validator -. "reads schemes and lists,<br/>says which pages<br/>have not changed" .-> api["Funding data API"]
     admin -- "publishes what a person<br/>has approved" --> api
 ```
 
@@ -20,7 +20,7 @@ This is the intended shape. The service takes requests for checks, fetches the p
 
 Two rules follow from the design:
 
-- **The validator suggests and a person decides.** It never writes to the funding data API.
+- **The validator suggests and a person decides.** It never adds or changes a scheme in the funding data API. The one thing it records there without a person is the day a scheme's page was read and had not changed. A person confirms anything else, a closure included.
 - **Unchecked data stays here.** Copies of pages, evidence and drafts are held in the working database, which no other service can read.
 
 ## What is built
@@ -89,6 +89,7 @@ sequenceDiagram
 3. To start a run, the reader asks the funding data API for the published schemes. The run and its pages are then saved in one transaction, so the list of work survives a restart. The database allows only one run that has not ended.
 4. Each page is fetched as any other is, and what came of it is saved with the run. The tries, the waits and the time a page is held are those of a check.
 5. `reading/PageComparison` compares the copy with the one from the last time the page was read, and the result is saved with the page. Both copies are read by the code as it is now, so a change to the reading rules is never taken for a change to a page.
+6. If the page has not changed, the reader asks for each of its schemes again, as one could have been closed or given another page since the run began. For each that still has this page, `fundingdata/FundingDataClient` sends the day it was read. This comes after the result is saved, so a failure is logged and nothing is read twice. The API refuses it if the scheme has another page by then.
 
 ## How a scheme's details are read
 

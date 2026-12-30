@@ -63,11 +63,16 @@ public record SchemeFormat(Map<String, Property> properties, Set<String> require
         }
         var format = new LinkedHashMap<String, Property>();
         for (Map.Entry<String, JsonNode> property : properties.properties()) {
-            format.put(property.getKey(), property(property.getKey(), property.getValue()));
+            // One that the API alone sets is not something to find on a page, or for a person to answer.
+            if (!property.getValue().path("readOnly").asBoolean(false)) {
+                format.put(property.getKey(), property(property.getKey(), property.getValue()));
+            }
         }
         var required = new LinkedHashSet<String>();
         for (JsonNode name : scheme.path("required")) {
-            required.add(name.asString());
+            if (format.containsKey(name.asString())) {
+                required.add(name.asString());
+            }
         }
         return new SchemeFormat(format, required);
     }

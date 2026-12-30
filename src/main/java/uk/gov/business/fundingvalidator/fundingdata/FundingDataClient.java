@@ -2,12 +2,16 @@ package uk.gov.business.fundingvalidator.fundingdata;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
@@ -16,8 +20,9 @@ import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.config.FundingDataProperties;
 
 /**
- * Reads the funding data API: its specification, which anyone can read, and its lists, which need a token with the
- * role that reads. The validator never has a token that can change schemes.
+ * Reads the funding data API: its specification, which anyone can read, and its lists and schemes, which need a token.
+ * The one thing it changes there is the day a scheme's page was last found unchanged. The validator's token has a role for
+ * that and for reading. It never has a token that can change schemes.
  */
 @Component
 public class FundingDataClient implements FundingDataSource {
@@ -79,15 +84,56 @@ public class FundingDataClient implements FundingDataSource {
         }
         var published = new ArrayList<PublishedScheme>();
         for (JsonNode scheme : schemes) {
-            String id = text(scheme, "id");
-            String name = text(scheme, "name");
-            String provider = text(scheme, "provider");
-            // The API always gives these. One that does not cannot be matched, so it is left out.
-            if (id != null && name != null && provider != null) {
-                published.add(new PublishedScheme(id, name, provider, text(scheme, "url"), text(scheme, "status")));
-            }
+            // The API always gives a scheme what it is matched by. One without is left out.
+            read(scheme).ifPresent(published::add);
         }
         return published;
+    }
+
+    @Override
+    public Optional<PublishedScheme> published(String schemeId) {
+        needsSettings();
+        try {
+            String body = quickClient
+                    .get()
+                    .uri("/v1/schemes/{id}", schemeId)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .headers(headers -> headers.setBearerAuth(properties.token()))
+                    .retrieve()
+                    .body(String.class);
+            return body == null ? Optional.empty() : read(jsonMapper.readTree(body));
+        } catch (HttpClientErrorException.NotFound _) {
+            return Optional.empty();
+        } catch (RestClientException | JacksonException e) {
+            throw new FundingDataNotAvailableException("The funding data API could not be read for one scheme", e);
+        }
+    }
+
+    private static Optional<PublishedScheme> read(JsonNode scheme) {
+        String id = text(scheme, "id");
+        String name = text(scheme, "name");
+        String provider = text(scheme, "provider");
+        return id == null || name == null || provider == null
+                ? Optional.empty()
+                : Optional.of(new PublishedScheme(id, name, provider, text(scheme, "url"), text(scheme, "status")));
+    }
+
+    @Override
+    public void recordPageUnchanged(String schemeId, String url, LocalDate unchangedOn) {
+        needsSettings();
+        try {
+            quickClient
+                    .put()
+                    .uri("/v1/schemes/{id}/page-unchanged", schemeId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(headers -> headers.setBearerAuth(properties.token()))
+                    .body(jsonMapper.writeValueAsString(Map.of("url", url, "unchangedOn", unchangedOn.toString())))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (RestClientException e) {
+            throw new FundingDataNotAvailableException(
+                    "The funding data API did not record that a page has not changed", e);
+        }
     }
 
     private void needsSettings() {
