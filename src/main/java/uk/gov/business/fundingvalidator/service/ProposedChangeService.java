@@ -1,0 +1,176 @@
+package uk.gov.business.fundingvalidator.service;
+
+import static java.util.Objects.requireNonNull;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+import uk.gov.business.fundingvalidator.change.ProposedChangeBuilder;
+import uk.gov.business.fundingvalidator.change.ProposedChangeContent;
+import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
+import uk.gov.business.fundingvalidator.dto.ProposedChange;
+import uk.gov.business.fundingvalidator.dto.ProposedChangeList;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
+import uk.gov.business.fundingvalidator.fundingdata.FundingDataSource;
+import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
+import uk.gov.business.fundingvalidator.jpa.ProposedChangeEntity;
+import uk.gov.business.fundingvalidator.jpa.repository.ProposedChangeRepository;
+
+/** Gives the proposed changes to published schemes, and records what a person decides about one. */
+@Service
+public class ProposedChangeService {
+
+    private static final Logger log = LoggerFactory.getLogger(ProposedChangeService.class);
+
+    private final ProposedChangeRepository changes;
+    private final FundingDataSource fundingData;
+    private final TransactionTemplate transaction;
+    private final JsonMapper jsonMapper;
+
+    public ProposedChangeService(
+            ProposedChangeRepository changes,
+            FundingDataSource fundingData,
+            TransactionTemplate transaction,
+            JsonMapper jsonMapper) {
+        this.changes = changes;
+        this.fundingData = fundingData;
+        this.transaction = transaction;
+        this.jsonMapper = jsonMapper;
+    }
+
+    /** The proposals that are waiting for review. If the funding data API cannot be read, they are still given. */
+    public ProposedChangeList waiting() {
+        List<ProposedChangeEntity> waiting =
+                changes.findByStateOrderByFoundAtAscIdAsc(ProposedChangeState.WAITING_FOR_REVIEW.code());
+        @Nullable Map<String, PublishedScheme> published = waiting.isEmpty() ? null : publishedOrNull();
+        return new ProposedChangeList(waiting.stream()
+                .map(change -> {
+                    ProposedChangeContent content = requireNonNull(content(change));
+                    return new ProposedChangeList.Summary(
+                            change.getId(),
+                            change.getSchemeId(),
+                            change.getSchemeName(),
+                            change.getAddress(),
+                            change.getFoundAt(),
+                            change.getUpdatedAt(),
+                            List.copyOf(content.items().keySet()),
+                            published == null ? null : isOutOfDate(content, published.get(change.getSchemeId())));
+                })
+                .toList());
+    }
+
+    /** @throws ProposedChangeNotFoundException if there is none with this identifier */
+    public ProposedChange get(UUID id) {
+        ProposedChangeEntity change = changes.findById(id).orElseThrow(() -> new ProposedChangeNotFoundException(id));
+        ProposedChangeContent content = content(change);
+        Boolean outOfDate = null;
+        if (content != null && change.getState() == ProposedChangeState.WAITING_FOR_REVIEW) {
+            outOfDate = isOutOfDateOrNull(content, change.getSchemeId());
+        }
+        return new ProposedChange(
+                change.getId(),
+                requireNonNull(change.getVersion()),
+                change.getState(),
+                change.getSchemeId(),
+                change.getSchemeName(),
+                change.getAddress(),
+                change.getFoundAt(),
+                change.getUpdatedAt(),
+                content == null ? null : content.items(),
+                content == null ? null : content.linesRemoved(),
+                content == null ? null : content.linesAdded(),
+                outOfDate,
+                decision(change));
+    }
+
+    /**
+     * Records that a person has rejected a proposed change, and why. It does not come back unless the page changes again.
+     *
+     * @param version the version the person rejected
+     * @throws ProposedChangeNotFoundException if there is none with this identifier
+     * @throws ProposedChangeNotDecidedException if it has changed since, or is not waiting for review
+     * @throws DecisionNotAcceptedException if there is no reason, or it is too long
+     */
+    public void reject(UUID id, int version, String reason, RequestedBy decidedBy) {
+        String why = reason.strip();
+        if (why.isEmpty() || why.length() > DraftDecisionService.LONGEST_REASON) {
+            throw new DecisionNotAcceptedException("Give a reason for rejecting the proposed change, of at most "
+                    + DraftDecisionService.LONGEST_REASON + " characters");
+        }
+        try {
+            transaction.executeWithoutResult(_ -> {
+                ProposedChangeEntity change =
+                        changes.findById(id).orElseThrow(() -> new ProposedChangeNotFoundException(id));
+                if (change.getState() != ProposedChangeState.WAITING_FOR_REVIEW) {
+                    throw ProposedChangeNotDecidedException.notWaiting();
+                }
+                if (!Objects.equals(version, change.getVersion())) {
+                    throw ProposedChangeNotDecidedException.changedSince();
+                }
+                change.reject(why, decidedBy, Instant.now().truncatedTo(ChronoUnit.MILLIS));
+                changes.saveAndFlush(change);
+            });
+        } catch (ObjectOptimisticLockingFailureException e) {
+            throw ProposedChangeNotDecidedException.changedSince();
+        }
+        log.info("A proposed change was rejected. Proposed change: {}", id);
+    }
+
+    private static ProposedChange.@Nullable Decision decision(ProposedChangeEntity change) {
+        String decidedBy = change.getDecidedBy();
+        Instant decidedAt = change.getDecidedAt();
+        String reason = change.getRejectionReason();
+        return decidedBy == null || decidedAt == null || reason == null
+                ? null
+                : new ProposedChange.Decision(decidedBy, decidedAt, reason);
+    }
+
+    private static boolean isOutOfDate(ProposedChangeContent content, @Nullable PublishedScheme now) {
+        return now == null || !ProposedChangeBuilder.isSame(content.scheme(), now.values());
+    }
+
+    private @Nullable ProposedChangeContent content(ProposedChangeEntity change) {
+        return Optional.ofNullable(change.getContent())
+                .map(content -> jsonMapper.readValue(content, ProposedChangeContent.class))
+                .orElse(null);
+    }
+
+    private @Nullable Boolean isOutOfDateOrNull(ProposedChangeContent content, String schemeId) {
+        try {
+            return isOutOfDate(content, fundingData.published(schemeId).orElse(null));
+        } catch (FundingDataNotSetUpException | FundingDataNotAvailableException e) {
+            logNotKnown(e);
+            return null;
+        }
+    }
+
+    private @Nullable Map<String, PublishedScheme> publishedOrNull() {
+        try {
+            return fundingData.published().stream()
+                    .collect(Collectors.toMap(PublishedScheme::id, Function.identity(), (one, _) -> one));
+        } catch (FundingDataNotSetUpException | FundingDataNotAvailableException e) {
+            logNotKnown(e);
+            return null;
+        }
+    }
+
+    private static void logNotKnown(RuntimeException e) {
+        log.warn(
+                "The funding data API could not be read, so nobody is told whether a proposed change is out of date",
+                e);
+    }
+}

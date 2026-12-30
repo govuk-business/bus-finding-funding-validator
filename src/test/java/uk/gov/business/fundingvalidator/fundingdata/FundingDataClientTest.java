@@ -129,15 +129,29 @@ class FundingDataClientTest {
                 .published();
 
         assertThat(published)
+                .extracting(PublishedSchemeWithoutValues::of)
                 .containsExactly(
-                        new PublishedScheme(
+                        new PublishedSchemeWithoutValues(
                                 "growth-grant",
                                 "Growth Grant",
                                 "Example Council",
                                 "https://example.org/growth",
                                 "open"),
-                        new PublishedScheme("no-page", "No Page", "Example Council", null, null));
+                        new PublishedSchemeWithoutValues("no-page", "No Page", "Example Council", null, null));
         assertThat(tokensSent).containsExactlyEntriesOf(Map.of("/v1/schemes", "Bearer " + TOKEN));
+    }
+
+    private record PublishedSchemeWithoutValues(
+            String id,
+            String name,
+            String provider,
+            @Nullable String url,
+            @Nullable String status) {
+
+        static PublishedSchemeWithoutValues of(PublishedScheme scheme) {
+            return new PublishedSchemeWithoutValues(
+                    scheme.id(), scheme.name(), scheme.provider(), scheme.url(), scheme.status());
+        }
     }
 
     @Test
@@ -164,10 +178,16 @@ class FundingDataClientTest {
 
         answers.put("/v1/schemes/growth-grant", new Answer(200, """
                         {"id": "growth-grant", "name": "Growth Grant", "provider": "Example Council",
-                         "url": "https://example.org/growth", "type": "grant", "status": "open"}"""));
-        assertThat(client.published("growth-grant"))
-                .contains(new PublishedScheme(
-                        "growth-grant", "Growth Grant", "Example Council", "https://example.org/growth", "open"));
+                         "url": "https://example.org/growth", "type": "grant", "status": "open",
+                         "pageUnchangedOn": "2026-12-30"}"""));
+        assertThat(client.published("growth-grant")).hasValueSatisfying(scheme -> {
+            assertThat(PublishedSchemeWithoutValues.of(scheme))
+                    .isEqualTo(new PublishedSchemeWithoutValues(
+                            "growth-grant", "Growth Grant", "Example Council", "https://example.org/growth", "open"));
+            // The validator sets the last one itself, so it says nothing about the scheme.
+            assertThat(scheme.values().propertyNames())
+                    .containsExactlyInAnyOrder("id", "name", "provider", "url", "type", "status");
+        });
         assertThat(tokensSent).containsExactlyEntriesOf(Map.of("/v1/schemes/growth-grant", "Bearer " + TOKEN));
 
         for (var answer : new Answer[] {new Answer(403, "{}"), new Answer(500, "{}"), new Answer(200, "{\"id\": ")}) {

@@ -14,7 +14,8 @@ public interface PageFetchRepository extends JpaRepository<PageFetchEntity, UUID
      * Removes the copies of pages fetched at or before a time, except those of a draft's pages and the latest copy of
      * each page of a published scheme. How long a draft's copies are kept is not agreed yet, so they are kept until it
      * is. The latest copy of a published scheme's page is kept to compare the next one with, even if the page has not
-     * been read since. The schemes are those in the latest run through their pages. The rest of each record is kept, with the page's
+     * been read since. The copies an open proposal was made from are kept too, to compare the page with if it changes
+     * again, and so are those of a changed page that is still to be looked at. The schemes are those in the latest run through their pages. The rest of each record is kept, with the page's
      * fingerprint.
      *
      * @return how many copies were removed
@@ -28,6 +29,18 @@ public interface PageFetchRepository extends JpaRepository<PageFetchEntity, UUID
               select 1 from checks
               where checks.page_fetch_id = page_fetches.id
               and checks.draft_id is not null and checks.state = 'ready-for-review')
+            and not exists (
+              select 1 from proposed_changes change
+              where change.state = 'waiting-for-review'
+              and page_fetches.id in (change.page_fetch_id, change.compared_with_id))
+            and not exists (
+              select 1 from reading_run_pages page
+              where page.page_fetch_id = page_fetches.id
+              and page.result = 'changed' and page.proposed_at is null)
+            and not exists (
+              select 1 from reading_run_pages page
+              where page.compared_with_id = page_fetches.id
+              and page.result = 'changed' and page.proposed_at is null)
             and not exists (
               select 1 from reading_run_pages page
               where page.page_fetch_id = page_fetches.id

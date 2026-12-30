@@ -16,6 +16,8 @@ public abstract sealed class ApiException extends RuntimeException
                 NotDeletedException,
                 PageNotAddedException,
                 PersonNotGivenException,
+                ProposedChangeNotDecidedException,
+                ProposedChangeNotFoundException,
                 TooManyChecksException {
 
     protected ApiException(String message) {

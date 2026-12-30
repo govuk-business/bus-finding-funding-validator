@@ -5,7 +5,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -18,9 +17,6 @@ import uk.gov.business.fundingvalidator.reading.PageComparison;
 @Entity
 @Table(name = "reading_run_pages")
 public class ReadingRunPageEntity {
-
-    private static final int MOST_LINES = 200;
-    private static final int LONGEST_LINE = 1_000;
 
     @Id
     private UUID id;
@@ -42,6 +38,7 @@ public class ReadingRunPageEntity {
     private @Nullable List<String> changedItems;
     private @Nullable List<String> linesRemoved;
     private @Nullable List<String> linesAdded;
+    private @Nullable Instant proposedAt;
 
     /** For the mapping library, which makes an empty one and fills it in. */
     protected ReadingRunPageEntity() {}
@@ -80,23 +77,12 @@ public class ReadingRunPageEntity {
         if (comparison.hasChanged()) {
             result = PageResult.CHANGED.code();
             changedItems = comparison.items().stream().map(DataItem::apiName).toList();
-            linesRemoved = shortened(comparison.removed());
-            linesAdded = shortened(comparison.added());
+            PageComparison kept = comparison.shortened();
+            linesRemoved = kept.removed();
+            linesAdded = kept.added();
         } else {
             result = PageResult.NO_CHANGE.code();
         }
-    }
-
-    // A page that is written afresh does not need every line here, as its copy is kept too.
-    private static List<String> shortened(List<String> lines) {
-        var kept = new ArrayList<String>();
-        for (String line : lines.subList(0, Math.min(lines.size(), MOST_LINES))) {
-            kept.add(line.length() <= LONGEST_LINE ? line : line.substring(0, LONGEST_LINE) + "…");
-        }
-        if (lines.size() > MOST_LINES) {
-            kept.add("… and more lines: " + (lines.size() - MOST_LINES));
-        }
-        return kept;
     }
 
     public void giveUp(CheckProblem problem, @Nullable UUID pageFetchId, Instant time) {
@@ -104,6 +90,11 @@ public class ReadingRunPageEntity {
         this.problem = problem.code();
         this.pageFetchId = pageFetchId;
         finishedAt = time;
+    }
+
+    /** What the change means for the page's schemes has been worked out. */
+    public void proposed(Instant time) {
+        proposedAt = time;
     }
 
     public UUID getId() {
@@ -167,5 +158,10 @@ public class ReadingRunPageEntity {
     /** The lines that were not there the time before. Null unless the page has changed, or once its copy is removed. */
     public @Nullable List<String> getLinesAdded() {
         return linesAdded;
+    }
+
+    /** When what the change means for the page's schemes was worked out. Null if it is still to do, or nothing changed. */
+    public @Nullable Instant getProposedAt() {
+        return proposedAt;
     }
 }

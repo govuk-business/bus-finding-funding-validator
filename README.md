@@ -19,13 +19,14 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | `/openapi.json` | The OpenAPI 3.1 specification, produced from the code |
 | `/v1/checks` | Ask for a page to be checked, and see how checks are getting on. See [Checks](#checks) |
 | `/v1/drafts` | See the draft scheme built from the pages that were read. See [Drafts](#drafts) |
+| `/v1/proposed-changes` | See the changes to published schemes that wait for a person, and reject one. See [Proposed changes](#proposed-changes) |
 | `/docs` | Documentation, using Swagger UI |
 | `/` | Redirects to `/docs` |
 | `/health` | Health check that returns status 200 with `"status":"UP"`, or status 503 if the database cannot be reached. `/health/liveness` and `/health/readiness` are also there for a platform that wants them |
 | `/info` | The build number and commit the service was built from |
 | `/robots.txt` | Stops search engines crawling the service |
 
-- `/v1/checks` and `/v1/drafts` need a token. So does any path not in the table, so a new endpoint cannot be left open by mistake. The others in the table need none.
+- `/v1/checks`, `/v1/drafts` and `/v1/proposed-changes` need a token. So does any path not in the table, so a new endpoint cannot be left open by mistake. The others in the table need none.
 - Errors use the [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem format.
 - Every response sends an `X-Robots-Tag: noindex, nofollow` header, and a `Content-Security-Policy` header that allows nothing to load except on the documentation page.
 
@@ -34,11 +35,12 @@ This README is the reference for settings, commands and tokens. Links to `gov-uk
 | Folder or file | Purpose |
 | -------------- | ------- |
 | `src/main/java/.../resource` | The endpoints, and the class that turns errors into problem responses |
-| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, asking the AI reader about a page and keeping its reply, building drafts, recording decisions, and removing old copies |
+| `src/main/java/.../service` | The rules: taking requests for checks, doing them in the background, fetching a page and recording what came of it, asking the AI reader about a page and keeping its reply, building drafts, proposing changes to published schemes, recording decisions, and removing old copies |
 | `src/main/java/.../page` | Reads a page from an outside site, safely and politely, and makes the copy that is kept |
 | `src/main/java/.../reading` | Picks out a scheme's details from the copy of a page, by code |
 | `src/main/java/.../aireading` | The [AI reader](#the-ai-reader): a second reader that suggests values for a person to check, the set format of its reply, and the checks that code makes on every reply. It is switched off unless a setting says otherwise |
 | `src/main/java/.../draft` | Puts what was read from a draft's pages into the funding data API's format, and weighs it up |
+| `src/main/java/.../change` | Works out what a change to a scheme's page could mean for the scheme as it is published |
 | `src/main/java/.../fundingdata` | Reads the funding data API's specification and its lists of areas and sectors, which a draft is checked against |
 | `src/main/java/.../jpa` | The classes that map the database's tables, and in `jpa/repository` those that read and write them |
 | `src/main/java/.../dto` | The published format of requests and responses |
@@ -204,7 +206,7 @@ A page that cannot be read is a result to record, not an error:
 
 ## Reading the pages of published schemes
 
-The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. If a page has not changed, it records the day with the funding data API. It changes nothing else and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
+The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. If a page has not changed, it records the day with the funding data API. If it has, it [proposes a change](#proposed-changes) for a person to decide about. It never changes a scheme. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
 
 It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's computer does not read outside sites by accident. `P7D` reads them every week. It also needs `SITE_CONTACT` and the settings for the funding data API.
 
@@ -222,8 +224,31 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
   | `could-not-be-read` | The page could not be read this time. The next time, it is compared with the last time it was read |
 
 - **What does not count as a change** is a difference in the menus, the site's own header, the footer or the layout, in the date the page was last updated or viewed, or in how many reviews a provider has. Anything else in the page's own words counts, such as a list of news or a customer's quote. A change that is missed does more harm than one that did not matter.
-- **When the result is `no-change`**, the validator sends the day to the funding data API for each scheme with that page, and the API publishes it as `pageUnchangedOn`. That is not the same as `checkedOn`, which says when a person last checked the details with the provider. Nothing is sent for any other result. If the API does not take it, the log has a warning, the result here stays, and the next run sends a later day.
-- **Where it is kept** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other: see `PAGE_COPIES_KEPT_FOR`. The lines that differ are removed with the copies they are from. If the setting is taken away, the latest copies stay.
+- **When the result is `no-change`**, the validator sends the day to the funding data API for each scheme with that page, and the API publishes it as `pageUnchangedOn`. That is not the same as `checkedOn`, which says when a person last checked the details with the provider. Nothing is sent for any other result, or while an earlier change to the page is waiting for a person to decide about it. If the API does not take it, the log has a warning, the result here stays, and the next run sends a later day.
+- **Where it is kept** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other, unless an open [proposed change](#proposed-changes) needs them: see `PAGE_COPIES_KEPT_FOR`. The lines that differ are removed with the copies they are from. If the setting is taken away, the latest copies stay.
+
+## Proposed changes
+
+When the page of a published scheme has `changed`, the validator puts a proposed change on a list for a person to review. The page for that in the Funding admin is still to come, in [FF-306](https://gov-uk.atlassian.net/browse/FF-306).
+
+- **Each scheme with that page gets its own**, unless it has closed for good, been removed or been given another page since.
+- **`items`** has each data item that code reads differently from before and that differs from what is published, with the published value, what the page says now and the words it came from. If the page no longer gives a value, `values` is empty. A data item that already differed from the page before it changed is left out, because a person chose to publish it that way.
+- **`linesRemoved` and `linesAdded`** are the lines of the page that differ. They are always there, even if `items` is empty, because a rule about who can apply is often in an ordinary sentence that code does not read. They are the words of an outside page, so show them as plain text only.
+- **A scheme has at most one open proposal.** If the page changes again before a person has decided, the same one is updated. It shows everything since the page first changed. If the page goes back to what it said, the proposal is `withdrawn`.
+- **A change that was rejected does not come back** while the page stays the same. If the page changes again, there is a new proposal, compared with the last time the page was read. So a page that shows a different quote each time can be on the list each week.
+- **`outOfDate`** is true if the scheme has been changed or removed in the funding data API since the proposal was made or last updated. It is null if the API could not be read, or if the proposal is no longer waiting for review.
+- **Nothing here changes a published scheme.** The AI reader is not used.
+
+`GET /v1/proposed-changes` lists those waiting for review, and `GET /v1/proposed-changes/{id}` gives one with its details. To reject one:
+
+```sh
+curl --request POST http://localhost:8081/v1/proposed-changes/ID-OF-THE-CHANGE/reject \
+  --header "Authorization: Bearer $(scripts/local-token.sh --write)" \
+  --header "X-Requested-By: team-1" \
+  --json '{"version": 0, "reason": "The page has only been reworded"}'
+```
+
+The rules for the reason and the person are those of a [draft](#decisions). If the proposal has changed since `version`, or is no longer waiting for review, the answer is status 409, "Proposed change not decided".
 
 ## Reading a scheme's details
 
@@ -519,7 +544,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
 | `FUNDING_DATA_API_TOKEN` | A token for the funding data API with the role `FUNDING_DATA__PAGE_UNCHANGED__RW`, and no other. It can read, and record that a scheme's page has not changed. It cannot change a scheme. With the read role, `FUNDING_DATA__RO`, everything works but that. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator --role FUNDING_DATA__PAGE_UNCHANGED__RW`, with a key that the API's `TOKEN_WRITE_KEYS` setting allows |
 | `PUBLISHED_PAGES_READ_EVERY` | How often to [read the pages of the published schemes](#reading-the-pages-of-published-schemes), such as `P7D` for every week. A day at least. They are not read unless it is set |
-| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them, or the latest copy of a published scheme's page. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
+| `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them, the latest copy of a published scheme's page, or one that an open [proposed change](#proposed-changes) was made from. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy, and so are the details of a proposed change that has ended |
 | `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` and `gemini` choose one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |
 | `ANTHROPIC_API_KEY` | The key for `AI_READER=anthropic`, which is off without it. It is never logged. On its own it switches nothing on |
 | `ANTHROPIC_MODEL` | The model to ask: `claude-opus-5-5` unless set. The validator does not start with a model whose price it does not know. Check how long the supplier keeps what it is sent before choosing another: `claude-opus-5-6` needs it to be kept for 30 days |
@@ -572,6 +597,8 @@ The validator has a database of its own, which no other service reads or writes.
 | `checks` | Each check that was asked for: who asked, how it is getting on and what came of it. It is also the list of work to do |
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
 | `drafts` | Each draft, what was built from its pages, as JSON, and what a person decided. A check's `draft_id` says which draft its page is in |
+| `reading_runs` and `reading_run_pages` | Each run through the pages of the published schemes, and what came of each page |
+| `proposed_changes` | Each change proposed to a published scheme: what differs, as JSON, and what a person decided |
 | `ai_readings` | What came of asking the AI reader to read the copy of a page, with its reply. There are none while the AI reader is switched off |
 | `ai_calls` | What each call to an AI model cost, for the monthly limit. It says nothing of the page |
 

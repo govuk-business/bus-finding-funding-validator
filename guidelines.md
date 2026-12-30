@@ -56,7 +56,7 @@ Alongside them, `page` reads pages from outside sites. It knows nothing of the d
 - **People are known by a short reference, never an email address.** Take it from the `X-Requested-By` header, with `RequestedBy`.
 - **Never hold a transaction open while fetching a page.** It can take minutes, and there are few database connections.
 - **Its database is private.** No other service reads or writes it, so its tables can change without anyone else's agreement.
-- **It never adds or changes a scheme in the funding data API.** All it records there is that a scheme's page has not changed. The Funding admin publishes a scheme once a person has approved it.
+- **It never adds or changes a scheme in the funding data API.** All it records there is that a scheme's page has not changed. If a page has changed, it only proposes a change for a person to decide about. The Funding admin publishes a scheme once a person has approved it.
 
 ## Commits and pull requests
 

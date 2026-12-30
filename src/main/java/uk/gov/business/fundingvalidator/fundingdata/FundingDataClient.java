@@ -17,6 +17,7 @@ import org.springframework.web.client.RestClientException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import uk.gov.business.fundingvalidator.config.FundingDataProperties;
 
 /**
@@ -115,7 +116,12 @@ public class FundingDataClient implements FundingDataSource {
         String provider = text(scheme, "provider");
         return id == null || name == null || provider == null
                 ? Optional.empty()
-                : Optional.of(new PublishedScheme(id, name, provider, text(scheme, "url"), text(scheme, "status")));
+                : Optional.of(new PublishedScheme(
+                        id, name, provider, text(scheme, "url"), text(scheme, "status"), values(scheme)));
+    }
+
+    private static JsonNode values(JsonNode scheme) {
+        return ((ObjectNode) scheme.deepCopy()).without("pageUnchangedOn");
     }
 
     @Override

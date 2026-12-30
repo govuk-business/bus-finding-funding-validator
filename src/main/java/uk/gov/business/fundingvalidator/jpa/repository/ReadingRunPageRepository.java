@@ -55,5 +55,10 @@ public interface ReadingRunPageRepository extends JpaRepository<ReadingRunPageEn
               or (later.copy is null and page.lines_added is not null))""")
     int removeLinesOfRemovedCopies();
 
+    /** The pages with this result for which what it means for their schemes has not been worked out, oldest first. */
+    List<ReadingRunPageEntity> findByResultAndProposedAtIsNullOrderByFinishedAtAscIdAsc(String result);
+
+    boolean existsByAddressAndResultAndProposedAtIsNull(String address, String result);
+
     long countByRunIdAndFinishedAtIsNull(UUID runId);
 }

@@ -27,6 +27,8 @@ import uk.gov.business.fundingvalidator.service.DraftNotFoundException;
 import uk.gov.business.fundingvalidator.service.NotDeletedException;
 import uk.gov.business.fundingvalidator.service.PageNotAddedException;
 import uk.gov.business.fundingvalidator.service.PersonNotGivenException;
+import uk.gov.business.fundingvalidator.service.ProposedChangeNotDecidedException;
+import uk.gov.business.fundingvalidator.service.ProposedChangeNotFoundException;
 import uk.gov.business.fundingvalidator.service.TooManyChecksException;
 
 /**
@@ -62,6 +64,10 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case NotDeletedException _ -> problem(HttpStatus.CONFLICT, "Not deleted", e.getMessage());
             case PageNotAddedException _ -> problem(HttpStatus.CONFLICT, "Page not added", e.getMessage());
             case PersonNotGivenException _ -> problem(HttpStatus.BAD_REQUEST, "Person not given", e.getMessage());
+            case ProposedChangeNotDecidedException _ ->
+                problem(HttpStatus.CONFLICT, "Proposed change not decided", e.getMessage());
+            case ProposedChangeNotFoundException _ ->
+                problem(HttpStatus.NOT_FOUND, "Proposed change not found", e.getMessage());
             case TooManyChecksException tooMany ->
                 ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                         // In whole seconds, and never too few.
