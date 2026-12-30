@@ -198,19 +198,19 @@ Authorization: Bearer {{token}}
     });
 %}
 
-### The first page of the checks, newest first
-GET {{baseUrl}}/v1/checks
+### The first page of the checks, with those for one draft together
+GET {{baseUrl}}/v1/checks/by-draft
 Authorization: Bearer {{token}}
 
 > {%
     client.test("The checks are listed", () => {
         client.assert(response.status === 200, "status " + response.status);
-        client.assert(Array.isArray(response.body.checks), "no list");
+        client.assert(Array.isArray(response.body.groups), "no list");
     });
 %}
 
 ### Search the checks by part of an address or of a scheme's name
-GET {{baseUrl}}/v1/checks?search=grant&page=1
+GET {{baseUrl}}/v1/checks/by-draft?search=grant&page=1
 Authorization: Bearer {{token}}
 
 > {%

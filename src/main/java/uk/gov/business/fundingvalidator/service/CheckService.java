@@ -24,7 +24,6 @@ import uk.gov.business.fundingvalidator.constants.DraftState;
 import uk.gov.business.fundingvalidator.dto.Check;
 import uk.gov.business.fundingvalidator.dto.CheckGroup;
 import uk.gov.business.fundingvalidator.dto.CheckGroupList;
-import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.jpa.CheckEntity;
 import uk.gov.business.fundingvalidator.jpa.DraftEntity;
 import uk.gov.business.fundingvalidator.jpa.repository.CheckRepository;
@@ -46,7 +45,7 @@ public class CheckService {
     /** The most checks one person can ask for in an hour. It stops a mistake from keeping the validator busy. */
     public static final int MOST_IN_AN_HOUR = 30;
 
-    /** The most checks on one page of the list. */
+    /** The most groups of checks on one page of the list. */
     public static final int PAGE_SIZE = 25;
 
     /** The last page that can be asked for. The database library counts no further. */
@@ -111,16 +110,7 @@ public class CheckService {
     }
 
     /**
-     * @param search part of a page's address or of a draft's scheme name. Blank for every check
-     * @param page which page of the list, from 1 to {@link #LAST_PAGE}
-     */
-    public CheckList list(String search, int page) {
-        Page<CheckEntity> found = repository.search(search.strip(), PageRequest.of(page - 1, PAGE_SIZE));
-        return new CheckList(toDtos(found.getContent()), found.getTotalElements(), found.getTotalPages());
-    }
-
-    /**
-     * The same checks, with those for one draft together. A group is never split between two pages of the list.
+     * The checks, with those for one draft together. A group is never split between two pages of the list.
      *
      * @param search part of the address of any of a group's pages, or of its scheme name. Blank for every group
      * @param page which page of the list, from 1 to {@link #LAST_PAGE}

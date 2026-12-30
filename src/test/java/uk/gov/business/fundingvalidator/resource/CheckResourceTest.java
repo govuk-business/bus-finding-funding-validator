@@ -29,7 +29,7 @@ import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
-import uk.gov.business.fundingvalidator.dto.CheckList;
+import uk.gov.business.fundingvalidator.dto.CheckGroupList;
 import uk.gov.business.fundingvalidator.dto.NewCheck;
 import uk.gov.business.fundingvalidator.integration.IntegrationTestBase;
 import uk.gov.business.fundingvalidator.jpa.repository.CheckRepository;
@@ -64,7 +64,6 @@ class CheckResourceTest extends IntegrationTestBase {
 
         @Test
         void readingNeedsTokenWithTheReadRole() {
-            assertSecured(PATH);
             assertSecured(PATH + "/" + UUID.randomUUID());
             assertSecured(PATH + "/by-draft");
         }
@@ -310,6 +309,8 @@ class CheckResourceTest extends IntegrationTestBase {
     @Nested
     class Listing {
 
+        // None of these has a draft, so each is a group of its own. DraftResourceTest has those with a draft.
+
         @Test
         void everyCheckIsOnOnePageOfTheListNewestFirst() {
             int number = CheckService.PAGE_SIZE + 2;
@@ -318,17 +319,18 @@ class CheckResourceTest extends IntegrationTestBase {
                 makeOlder(PAGE + i, Duration.ofMinutes(200 - i));
             }
 
-            CheckList first = list("");
-            CheckList second = list("?page=2");
+            CheckGroupList first = list("");
+            CheckGroupList second = list("?page=2");
 
-            assertThat(first.checks()).hasSize(CheckService.PAGE_SIZE);
-            assertThat(first.checks().getFirst().address()).isEqualTo(PAGE + (number - 1));
-            assertThat(second.checks()).extracting(Check::address).containsExactly(PAGE + 1, PAGE + 0);
+            assertThat(first.groups()).hasSize(CheckService.PAGE_SIZE);
+            assertThat(addresses(first).getFirst()).isEqualTo(PAGE + (number - 1));
+            assertThat(second.groups()).hasSize(2);
+            assertThat(addresses(second)).containsExactly(PAGE + 1, PAGE + 0);
             assertThat(List.of(first, second)).allSatisfy(page -> {
                 assertThat(page.total()).isEqualTo(number);
                 assertThat(page.pages()).isEqualTo(2);
             });
-            assertThat(list("?page=3")).isEqualTo(new CheckList(List.of(), number, 2));
+            assertThat(list("?page=3")).isEqualTo(new CheckGroupList(List.of(), number, 2));
         }
 
         @Test
@@ -342,7 +344,7 @@ class CheckResourceTest extends IntegrationTestBase {
             // These are looked for as they are, and do not stand for other characters.
             assertThat(addresses("?search={search}", "_")).containsExactly("https://funding.example/loan_100%25");
             assertThat(addresses("?search={search}", "%")).containsExactly("https://funding.example/loan_100%25");
-            assertThat(list("?search=nothing")).isEqualTo(new CheckList(List.of(), 0, 0));
+            assertThat(list("?search=nothing")).isEqualTo(new CheckGroupList(List.of(), 0, 0));
             assertThat(list("?search= ").total()).isEqualTo(3);
         }
 
@@ -355,14 +357,13 @@ class CheckResourceTest extends IntegrationTestBase {
 
             assertThat(list("?search=grant").total()).isEqualTo(CheckService.PAGE_SIZE + 1);
             assertThat(list("?search=grant").pages()).isEqualTo(2);
-            assertThat(list("?search=grant&page=2").checks()).hasSize(1);
+            assertThat(list("?search=grant&page=2").groups()).hasSize(1);
             assertThat(list("?search=grant&page=2").total()).isEqualTo(CheckService.PAGE_SIZE + 1);
         }
 
         @ParameterizedTest
         @CsvSource({"page, 0", "page, -1", "page, two", "page, 99999999999", "page, 2147483647", "search, '\0'"})
         void requestThatMakesNoSenseIsRefused(String name, String value) {
-            expectProblem(ask(PATH + "?" + name + "={value}", value), 400, "Bad request");
             expectProblem(ask(PATH + "/by-draft?" + name + "={value}", value), 400, "Bad request");
         }
 
@@ -370,7 +371,7 @@ class CheckResourceTest extends IntegrationTestBase {
         void lastPageThatCanBeAskedForIsEmpty() {
             askFor(PAGE);
 
-            assertThat(list("?page=" + CheckService.LAST_PAGE)).isEqualTo(new CheckList(List.of(), 1, 1));
+            assertThat(list("?page=" + CheckService.LAST_PAGE)).isEqualTo(new CheckGroupList(List.of(), 1, 1));
         }
 
         private WebTestClient.ResponseSpec ask(String address, Object... values) {
@@ -381,17 +382,24 @@ class CheckResourceTest extends IntegrationTestBase {
                     .exchange();
         }
 
-        private CheckList list(String query, Object... values) {
-            return ask(PATH + query, values)
+        private CheckGroupList list(String query, Object... values) {
+            return ask(PATH + "/by-draft" + query, values)
                     .expectStatus()
                     .isOk()
-                    .expectBody(CheckList.class)
+                    .expectBody(CheckGroupList.class)
                     .returnResult()
                     .getResponseBody();
         }
 
         private List<String> addresses(String query, Object... values) {
-            return list(query, values).checks().stream().map(Check::address).toList();
+            return addresses(list(query, values));
+        }
+
+        private static List<String> addresses(CheckGroupList list) {
+            return list.groups().stream()
+                    .flatMap(group -> group.checks().stream())
+                    .map(Check::address)
+                    .toList();
         }
     }
 
