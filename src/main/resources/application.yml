@@ -34,8 +34,8 @@ funding-validator:
     token: ${FUNDING_DATA_API_TOKEN:}
   ai-reader:
     # Whether an AI reader reads each page as well as code, and suggests values for a person to check: "off",
-    # "made-up" or "anthropic". The made-up reader calls nothing, and is for trying the validator on a developer's
-    # computer. "anthropic" sends the words of each page to a model, which costs money.
+    # "made-up", "anthropic" or "gemini". The made-up reader calls nothing, and is for trying the validator on a
+    # developer's computer. The last two send the words of each page to a model, which costs money.
     kind: ${AI_READER:off}
     # The longest to wait for a model, the most characters of a page to send, and the most to spend in a month, in US
     # dollars.
@@ -45,6 +45,9 @@ funding-validator:
     # A secret. Without it, "anthropic" is the same as "off".
     anthropic-key: ${ANTHROPIC_API_KEY:}
     anthropic-model: ${ANTHROPIC_MODEL:claude-opus-5-5}
+    # The same for "gemini", which is for a developer's computer only.
+    gemini-key: ${GEMINI_API_KEY:}
+    gemini-model: ${GEMINI_MODEL:gemini-4-carbon}
   checks:
     # How long after the validator starts it first looks for a check to do, and how long after each one ends.
     first-looked-for-after: 5s

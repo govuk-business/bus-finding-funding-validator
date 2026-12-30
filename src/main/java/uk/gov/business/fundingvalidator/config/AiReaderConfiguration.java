@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.aireading.AiReader;
 import uk.gov.business.fundingvalidator.aireading.AnthropicAiReader;
+import uk.gov.business.fundingvalidator.aireading.GeminiAiReader;
 import uk.gov.business.fundingvalidator.aireading.MadeUpAiReader;
 import uk.gov.business.fundingvalidator.aireading.SwitchedOffAiReader;
 
@@ -25,18 +26,35 @@ public class AiReaderConfiguration {
             }
             case AiReaderProperties.ANTHROPIC -> {
                 if (properties.anthropicKey().isEmpty()) {
-                    log.warn("The AI reader is off, as AI_READER is anthropic and ANTHROPIC_API_KEY is not set");
-                    yield new SwitchedOffAiReader();
+                    yield offWithoutKey(properties, "ANTHROPIC_API_KEY");
                 }
-                log.info(
-                        "The AI reader is on. The words of each page that is checked are sent to Anthropic. Model: {}, "
-                                + "monthly limit: {} US dollars",
-                        properties.anthropicModel(),
-                        properties.monthlyLimit());
+                sayItIsOn("Anthropic", properties.anthropicModel(), properties);
                 yield new AnthropicAiReader(
                         properties.anthropicKey(), properties.anthropicModel(), properties.timeLimit(), jsonMapper);
             }
+            case AiReaderProperties.GEMINI -> {
+                if (properties.geminiKey().isEmpty()) {
+                    yield offWithoutKey(properties, "GEMINI_API_KEY");
+                }
+                sayItIsOn("Google", properties.geminiModel(), properties);
+                yield new GeminiAiReader(
+                        properties.geminiKey(), properties.geminiModel(), properties.timeLimit(), jsonMapper);
+            }
             default -> new SwitchedOffAiReader();
         };
+    }
+
+    private static AiReader offWithoutKey(AiReaderProperties properties, String key) {
+        log.warn("The AI reader is off, as AI_READER is {} and {} is not set", properties.kind(), key);
+        return new SwitchedOffAiReader();
+    }
+
+    private static void sayItIsOn(String supplier, String model, AiReaderProperties properties) {
+        log.info(
+                "The AI reader is on. The words of each page that is checked are sent to {}. Model: {}, monthly limit: "
+                        + "{} US dollars",
+                supplier,
+                model,
+                properties.monthlyLimit());
     }
 }

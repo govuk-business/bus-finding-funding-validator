@@ -586,7 +586,7 @@ class AiReadingServiceTest extends IntegrationTestBase {
 
     private AiReadingService service(AiReader reader, int longestPage, String monthlyLimit) {
         var properties = new AiReaderProperties(
-                AiReaderProperties.MADE_UP, null, longestPage, new BigDecimal(monthlyLimit), null, null);
+                AiReaderProperties.MADE_UP, null, longestPage, new BigDecimal(monthlyLimit), null, null, null, null);
         return new AiReadingService(reader, properties, aiReadings, calls, jsonMapper);
     }
 
