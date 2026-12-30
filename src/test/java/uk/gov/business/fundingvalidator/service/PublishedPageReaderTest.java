@@ -102,6 +102,9 @@ class PublishedPageReaderTest extends IntegrationTestBase {
     private StandInFundingData fundingData;
 
     @Autowired
+    private ChangeProposer proposer;
+
+    @Autowired
     private JdbcClient jdbcClient;
 
     private StandInSite site;
@@ -472,7 +475,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
     void checkThatPersonAsksForComesBeforeTheRestOfRun() {
         site.page(GRANT, "<p>One</p>").page(LOAN, "<p>Two</p>").page("https://funding.example/new", "<h1>New</h1>");
         fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
-        var worker = new BackgroundWorker(new CheckWorker(checkQueue, fetchService, draftService), reader);
+        var worker = new BackgroundWorker(new CheckWorker(checkQueue, fetchService, draftService), proposer, reader);
         worker.run();
         worker.run();
         var check = checkService
@@ -622,7 +625,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
     }
 
     private static PublishedScheme scheme(String id, @Nullable String url, String status) {
-        return new PublishedScheme(id, "Scheme " + id, "Example Council", url, status);
+        return StandInFundingData.scheme(id, "Scheme " + id, "Example Council", url, status);
     }
 
     private void runUntilFinished() {

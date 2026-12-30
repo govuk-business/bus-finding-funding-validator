@@ -50,6 +50,10 @@ These lines need no action:
 | `A draft was not published, and is waiting for review again` | The funding data API refused the scheme. The Funding admin showed the person why |
 | `A draft was rejected` | A person rejected a draft. The reason is in the record, not the log |
 | `A draft was deleted` or `A check was deleted` | A person deleted it in the Funding admin, whose own log says who. It cannot be brought back |
+| `Proposed a change` or `Updated a proposed change` | The page of a published scheme has changed, and a person can review what that means. `data items` can be empty |
+| `Withdrew a proposed change` | The page went back to what it said before anyone decided |
+| `A proposed change was rejected` | A person rejected it. The reason is in the record, not the log |
+| `A proposed change was changed at the same moment` | A person decided about it as it was being updated. The page is looked at again |
 | `Removed copies of pages kept for P90D` | The removal of old copies, every six hours. It says how many were removed |
 | `Read the pages of the drafts waiting for review again` | A developer asked for every draft to be built again. It says how many were built and how many were left as they were |
 
@@ -67,6 +71,10 @@ These lines need action:
 | `The funding data API could not be read` | A request to read the drafts again, or to keep a person's answers, was answered with status 503, because the API could not be read or is not set up | As for `funding-data-not-set-up` or `funding-data-not-available` in [Checks are not ending](#checks-are-not-ending) |
 | `The published list could not be read, so a draft is shown without it` | The funding data API could not be read, or is not set up, when a person opened a draft. They cannot see which published schemes may be the same | As for `funding-data-not-set-up` or `funding-data-not-available` in [Checks are not ending](#checks-are-not-ending). Ask the person to open the draft again once it is fixed |
 | `Could not tell the funding data API that a scheme's page has not changed` | The API could not be read, or did not take the day. Status 403 in the error means the token has only the read role. Status 400 means the scheme has just been given another page, which needs nothing doing | For 403, run the API's **Issue a token** workflow for `funding-validator`. Otherwise the next run sends a later day |
+| `No change is proposed yet, as the funding data API could not be read` | A page of a published scheme has changed, and the API is down or does not accept the token. It is tried again every ten minutes and nothing is lost | As for `funding-data-not-set-up` or `funding-data-not-available` in [Checks are not ending](#checks-are-not-ending) |
+| `No change could be proposed for a page that has changed` | A fault in the validator with one page, or the database could not be reached. That page is tried again after an hour, and later changes to it wait. The others go on | If it goes on, read the error |
+| `The changed pages of published schemes could not be looked for` | Usually, the database could not be reached. It is tried again by itself | If it goes on, look at `/health` and the database |
+| `The funding data API could not be read, so nobody is told whether a proposed change is out of date` | As for a draft shown without the published list | As for a draft shown without the published list |
 | `A draft kept changing, so it was not read again` | While drafts were read again, something else changed one of them twice, such as a page being added | Ask for the drafts to be read again |
 | `Old copies of pages could not be removed` | A removal failed. It is tried again every six hours | If it goes on, copies are being kept for longer than was agreed. Read the error |
 

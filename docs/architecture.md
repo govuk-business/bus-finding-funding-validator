@@ -80,16 +80,25 @@ sequenceDiagram
 4. `page/SiteClient` makes each request. `SitePace` keeps requests to one site apart, and `PublicAddressResolver` finds the network address to connect to and refuses any that is not public.
 5. A redirect goes back to step 2.
 6. `page/PageCopy` makes the copy, `ContactDetails` finds the email addresses and telephone numbers to take out of it, and `PersonNames` and `PageData` the names of people.
-7. What came of it is saved to `page_fetches`, whether or not the page was read. `service/PageCopyRemover` removes old copies, and with each copy what the AI reader replied about it.
+7. What came of it is saved to `page_fetches`, whether or not the page was read. `service/PageCopyRemover` removes old copies, and with each copy what the AI reader replied about it, the lines that had changed and the details of a proposed change that has ended.
 
 ## How the pages of published schemes are read
 
-1. When there is no check to do, `service/BackgroundWorker` turns to `service/PublishedPageReader`. One thread does both, so a person's check comes first and no site is read for two things at once.
+1. When there is no check to do, and no [change to propose](#how-a-change-to-a-published-scheme-is-proposed), `service/BackgroundWorker` turns to `service/PublishedPageReader`. One thread does all three, so a person's check comes first and no site is read for two things at once.
 2. `service/PublishedPageQueue` gives it the next page of the run that is under way. If none is left it ends the run, and says when the next is due.
 3. To start a run, the reader asks the funding data API for the published schemes. The run and its pages are then saved in one transaction, so the list of work survives a restart. The database allows only one run that has not ended.
 4. Each page is fetched as any other is, and what came of it is saved with the run. The tries, the waits and the time a page is held are those of a check.
 5. `reading/PageComparison` compares the copy with the one from the last time the page was read, and the result is saved with the page. Both copies are read by the code as it is now, so a change to the reading rules is never taken for a change to a page.
-6. If the page has not changed, the reader asks for each of its schemes again, as one could have been closed or given another page since the run began. For each that still has this page, `fundingdata/FundingDataClient` sends the day it was read. This comes after the result is saved, so a failure is logged and nothing is read twice. The API refuses it if the scheme has another page by then.
+6. If the page has not changed, the reader asks for each of its schemes again, as one could have been closed or given another page since the run began. It leaves out a scheme with an open proposed change, as the page changed before that and nobody has decided what it means. For each other scheme that still has this page, `fundingdata/FundingDataClient` sends the day it was read. This comes after the result is saved, so a failure is logged and nothing is read twice. The API refuses it if the scheme has another page by then.
+
+## How a change to a published scheme is proposed
+
+1. When a page has changed, its row in `reading_run_pages` has no `proposed_at` until this is done. That is the list of work, so neither a restart nor a funding data API that is down can lose a change, and no page is fetched again. Its two copies are kept until then.
+2. `service/BackgroundWorker` has `service/ChangeProposer` do one such page, after any check and before the next page of a run. If the API cannot be read, it waits ten minutes. A page that causes an error is left for an hour, so that it does not hold up the others. Later changes to the same page or scheme wait with it, so that they are always looked at in order.
+3. It asks the API for each of the page's schemes as it is now. If the scheme has an open proposal, the page is compared with the copy from before it first changed. If not, it is compared with the last time it was read.
+4. `change/ProposedChangeBuilder` takes the data items that changed on the page, reads them as `draft/DraftBuilder` does for a draft, and leaves out those that say what is already published.
+5. The proposals and `proposed_at` are saved in one transaction. The versions stop a person's rejection and an update from undoing each other: if both happen at once, the page is looked at again.
+6. The proposal holds the whole scheme as it was published. `service/ProposedChangeService` compares it with what the API has each time the proposal is read, to say whether it is out of date.
 
 ## How a scheme's details are read
 
@@ -199,6 +208,8 @@ sequenceDiagram
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
 | The pages of published schemes are not read as checks | A check has a person who asked for it, ends in a draft and is shown to staff. A run has none of those, and would fill the list of checks each week |
 | A page is compared by its words, and not only by the values code reads | Code cannot read every value, such as a rule about who can apply. Comparing the words finds those changes too, at the cost of some that do not matter |
+| Changes are proposed from a list of work of their own, not as each page is read | The result of a page is saved before anything else. If the proposal had to be made at the same moment, a failure of the API would either lose the change or have the page fetched again |
+| Whether a proposed change is out of date is worked out each time it is read | Anyone can change a scheme at any time in the Funding admin, and the validator is not told. A mark that was saved would be wrong until something looked again |
 | The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
 | Which details are for which type of funding is read from the funding data API | The API marks each detail that is only for one type of funding, such as the interest rate on a loan, in its published description (`x-for-type`). The validator reads the marks with the rest of the description, so it keeps no copy of the rule that could fall out of step |
 | A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |

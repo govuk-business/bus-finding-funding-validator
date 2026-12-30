@@ -9,12 +9,13 @@ import org.springframework.stereotype.Service;
 import uk.gov.business.fundingvalidator.config.PageProperties;
 import uk.gov.business.fundingvalidator.jpa.repository.AiReadingRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.PageFetchRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.ProposedChangeRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
 
 /**
  * Removes the copies of pages once they have been kept for long enough, and with each copy what the AI reader replied
- * about it and the lines that had changed, as both have words of the page in them. It runs by itself soon after the validator starts, and then
- * several times a day, so that one failure does not keep anything for a day too long.
+ * about it, the lines that had changed, and what is held of a proposed change that has ended, as they all have words of
+ * the page in them. It runs by itself soon after the validator starts, and then several times a day, so that one failure does not keep anything for a day too long.
  */
 @Service
 public class PageCopyRemover {
@@ -24,16 +25,19 @@ public class PageCopyRemover {
     private final PageFetchRepository repository;
     private final AiReadingRepository aiReadings;
     private final ReadingRunPageRepository runPages;
+    private final ProposedChangeRepository proposedChanges;
     private final PageProperties properties;
 
     public PageCopyRemover(
             PageFetchRepository repository,
             AiReadingRepository aiReadings,
             ReadingRunPageRepository runPages,
+            ProposedChangeRepository proposedChanges,
             PageProperties properties) {
         this.repository = repository;
         this.aiReadings = aiReadings;
         this.runPages = runPages;
+        this.proposedChanges = proposedChanges;
         this.properties = properties;
     }
 
@@ -48,13 +52,15 @@ public class PageCopyRemover {
             // removed by the next run.
             int replies = aiReadings.removeRepliesOfRemovedCopies();
             int changes = runPages.removeLinesOfRemovedCopies();
+            int proposals = proposedChanges.removeContentOfRemovedCopies();
             log.info(
                     "Removed copies of pages kept for {}. Copies removed: {}, replies of the AI reader removed: {}, "
-                            + "pages with lines removed: {}",
+                            + "pages with lines removed: {}, proposed changes with details removed: {}",
                     properties.copiesKeptFor(),
                     copies,
                     replies,
-                    changes);
+                    changes,
+                    proposals);
         } catch (RuntimeException e) {
             // Not thrown again, so that this is the only report of it. The next run tries again.
             log.error("Old copies of pages could not be removed", e);

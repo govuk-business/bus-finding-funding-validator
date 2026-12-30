@@ -127,7 +127,8 @@ public class PublishedPageReader {
         return schemesByAddress;
     }
 
-    private static @Nullable String addressToRead(PublishedScheme scheme) {
+    /** The page to read for a scheme. Null if it has none, or has closed for good. */
+    static @Nullable String addressToRead(PublishedScheme scheme) {
         return scheme.url() == null || CLOSED_FOR_GOOD.equals(scheme.status()) ? null : asItIsAskedFor(scheme.url());
     }
 
@@ -175,6 +176,10 @@ public class PublishedPageReader {
     // The result is already recorded here, so a failure loses only the day in the API. The next run sends a later one.
     private void recordUnchanged(ReadingRunPageEntity page, LocalDate readOn) {
         for (String schemeId : page.getSchemeIds()) {
+            // The page is the same as the last time, but it changed before that and nobody has decided what that means.
+            if (queue.isChangeWaiting(page, schemeId)) {
+                continue;
+            }
             try {
                 // Asked for again, as it could have been closed or given another page since the run began.
                 fundingData
@@ -191,7 +196,7 @@ public class PublishedPageReader {
         }
     }
 
-    private static PageComparison.Copy copy(PageFetchEntity fetch) {
+    static PageComparison.Copy copy(PageFetchEntity fetch) {
         return new PageComparison.Copy(
                 requireNonNull(fetch.getCopy()), requireNonNull(fetch.getFinalAddress()), fetch.getFetchedAt());
     }

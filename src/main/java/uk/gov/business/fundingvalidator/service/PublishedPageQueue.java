@@ -15,9 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.PageResult;
+import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
 import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
+import uk.gov.business.fundingvalidator.jpa.repository.ProposedChangeRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunRepository;
 import uk.gov.business.fundingvalidator.reading.PageComparison;
@@ -35,10 +37,13 @@ public class PublishedPageQueue {
 
     private final ReadingRunRepository runs;
     private final ReadingRunPageRepository pages;
+    private final ProposedChangeRepository changes;
 
-    public PublishedPageQueue(ReadingRunRepository runs, ReadingRunPageRepository pages) {
+    public PublishedPageQueue(
+            ReadingRunRepository runs, ReadingRunPageRepository pages, ProposedChangeRepository changes) {
         this.runs = runs;
         this.pages = pages;
+        this.changes = changes;
     }
 
     /** Whether it is time to start a run. Never while one is under way. */
@@ -108,6 +113,17 @@ public class PublishedPageQueue {
     @Transactional(readOnly = true)
     public Optional<PageFetchEntity> lastReading(ReadingRunPageEntity page) {
         return pages.findLastReading(page.getAddress()).filter(fetch -> fetch.getCopy() != null);
+    }
+
+    /**
+     * Whether an earlier change to this page is still waiting: for a person to decide what it means for the scheme, or
+     * for the validator to propose it.
+     */
+    @Transactional(readOnly = true)
+    public boolean isChangeWaiting(ReadingRunPageEntity page, String schemeId) {
+        // In this order, so that one that is proposed between the two is not missed.
+        return pages.existsByAddressAndResultAndProposedAtIsNull(page.getAddress(), PageResult.CHANGED.code())
+                || changes.existsBySchemeIdAndState(schemeId, ProposedChangeState.WAITING_FOR_REVIEW.code());
     }
 
     /** Records that the page was read for the first time. */

@@ -41,7 +41,10 @@ class OpenApiDocsTest extends IntegrationTestBase {
                         "/v1/drafts/{id}/published",
                         "/v1/drafts/{id}/not-published",
                         "/v1/drafts/{id}/reject",
-                        "/v1/drafts/read-again");
+                        "/v1/drafts/read-again",
+                        "/v1/proposed-changes",
+                        "/v1/proposed-changes/{id}",
+                        "/v1/proposed-changes/{id}/reject");
     }
 
     @Test
@@ -54,6 +57,7 @@ class OpenApiDocsTest extends IntegrationTestBase {
                         "\"fetching-not-set-up\",\"interrupted\",\"funding-data-not-set-up\",\"funding-data-not-available\","
                                 + "\"validator-failed\"")
                 .contains("\"waiting-for-review\",\"being-published\",\"approved\",\"rejected\"")
+                .contains("\"waiting-for-review\",\"rejected\",\"withdrawn\"")
                 .contains("\"clear\",\"unclear\",\"page-does-not-say\",\"for-person-to-decide\"")
                 .contains("\"same-address\",\"same-provider-and-similar-name\",\"similar-name\"")
                 // What the AI reader says of a page, and of a data item on it.

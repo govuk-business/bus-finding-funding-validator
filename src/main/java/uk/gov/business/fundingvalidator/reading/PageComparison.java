@@ -37,6 +37,9 @@ public record PageComparison(Set<DataItem> items, List<String> removed, List<Str
     // The most pairs of lines to compare. No real page comes near it. It keeps a hostile one from using up the memory.
     private static final long MOST_PAIRS = 4_000_000;
 
+    private static final int MOST_LINES = 200;
+    private static final int LONGEST_LINE = 1_000;
+
     private static final String DATE_OR_TIME = "(?:[\\d\\s:/.,-]|\\b(?:on|at|am|pm|gmt|bst|ago|st|nd|rd|th|today"
             + "|yesterday|an?|(?:second|minute|hour|day|week|month|year)s?"
             + "|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?"
@@ -56,6 +59,25 @@ public record PageComparison(Set<DataItem> items, List<String> removed, List<Str
 
     public boolean hasChanged() {
         return !items.isEmpty() || !removed.isEmpty() || !added.isEmpty();
+    }
+
+    /**
+     * The same, with only so many lines and so much of each. A page that is written afresh does not need every line to be
+     * kept here, as its copy is kept too.
+     */
+    public PageComparison shortened() {
+        return new PageComparison(items, shortened(removed), shortened(added));
+    }
+
+    private static List<String> shortened(List<String> lines) {
+        var kept = new ArrayList<String>();
+        for (String line : lines.subList(0, Math.min(lines.size(), MOST_LINES))) {
+            kept.add(line.length() <= LONGEST_LINE ? line : line.substring(0, LONGEST_LINE) + "…");
+        }
+        if (lines.size() > MOST_LINES) {
+            kept.add("… and more lines: " + (lines.size() - MOST_LINES));
+        }
+        return kept;
     }
 
     public static PageComparison between(Copy before, Copy now) {

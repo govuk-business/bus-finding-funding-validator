@@ -57,6 +57,28 @@ public final class StandInFundingData implements FundingDataSource {
         this.failure = failure;
     }
 
+    /** A scheme with only these data items. */
+    public static PublishedScheme scheme(
+            String id, String name, String provider, @Nullable String url, @Nullable String status) {
+        ObjectNode values =
+                JSON.createObjectNode().put("id", id).put("name", name).put("provider", provider);
+        if (url != null) {
+            values.put("url", url);
+        }
+        if (status != null) {
+            values.put("status", status);
+        }
+        return new PublishedScheme(id, name, provider, url, status, values);
+    }
+
+    /** The same scheme with another data item, or another value for one, given as JSON. */
+    public static PublishedScheme with(PublishedScheme scheme, String item, String json) {
+        ObjectNode values = (ObjectNode) scheme.values().deepCopy();
+        values.set(item, JSON.readTree(json));
+        return new PublishedScheme(
+                scheme.id(), scheme.name(), scheme.provider(), scheme.url(), scheme.status(), values);
+    }
+
     /** Publishes these, until {@link #reset()}. */
     public void publish(PublishedScheme... schemes) {
         this.published = List.of(schemes);
