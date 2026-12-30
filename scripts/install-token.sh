@@ -55,7 +55,7 @@ printf 'Authorization: Bearer %s\n' "$token" > "$work/token-header"
 printf 'Authorization: Bearer %s\n' "$HEROKU_API_KEY" > "$work/heroku-header"
 
 status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 30 \
-  --header @"$work/token-header" "$validator/v1/checks")" ||
+  --header @"$work/token-header" "$validator/v1/checks/by-draft")" ||
   fail "Could not reach the validator at $validator, so the Funding admin has not been given the token"
 [ "$status" = 200 ] ||
   fail "The validator at $validator answered the new token with status $status, so the Funding admin has not been given it. Check that TOKEN_PRIVATE_KEY matches the validator's TOKEN_PUBLIC_KEY, and that the key's fingerprint is in its TOKEN_WRITE_KEYS"

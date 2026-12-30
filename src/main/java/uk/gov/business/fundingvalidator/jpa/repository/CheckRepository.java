@@ -67,23 +67,9 @@ public interface CheckRepository extends JpaRepository<CheckEntity, UUID> {
     List<RejectedBefore> findPagesOfDecidedDrafts(String draftState, String checkState);
 
     /**
-     * The checks whose address, or whose draft's scheme name, has this text somewhere in it, newest first. Capital and
-     * small letters are the same.
-     *
-     * @param search empty for every check
-     */
-    @Query("""
-            select check from CheckEntity check left join DraftEntity draft on draft.id = check.draftId
-            where :search = ''
-                or locate(lower(:search), lower(check.address)) > 0
-                or locate(lower(:search), lower(draft.schemeName)) > 0
-            order by check.requestedAt desc, check.id desc""")
-    Page<CheckEntity> search(String search, Pageable page);
-
-    /**
      * What the checks are grouped by: the identifier of each draft, and of each check that has no draft. The one that
      * was last asked for a check is first. It is there if the address of any of its checks, or its scheme's name, has
-     * this text somewhere in it.
+     * this text somewhere in it. Capital and small letters are the same.
      *
      * <p>Every check of a group that matches is kept, and not only those that match, so that the order is the same as
      * without a search. The count needs only those that match.

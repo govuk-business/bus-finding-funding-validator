@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,7 +43,6 @@ import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Check;
 import uk.gov.business.fundingvalidator.dto.CheckGroup;
 import uk.gov.business.fundingvalidator.dto.CheckGroupList;
-import uk.gov.business.fundingvalidator.dto.CheckList;
 import uk.gov.business.fundingvalidator.dto.Draft;
 import uk.gov.business.fundingvalidator.dto.DraftAnswers;
 import uk.gov.business.fundingvalidator.dto.DraftsReadAgain;
@@ -1215,12 +1215,7 @@ class DraftResourceTest extends IntegrationTestBase {
             assertThat(checks("unnamed")).extracting(Check::schemeName).containsOnlyNulls();
 
             // A page after the last, so that the database has to count those with the name.
-            get("/v1/checks?search=growth&page=2")
-                    .expectBody()
-                    .jsonPath("total")
-                    .isEqualTo(2)
-                    .jsonPath("checks")
-                    .isEmpty();
+            assertThat(groups("growth", 2)).isEqualTo(new CheckGroupList(List.of(), 1, 1));
 
             // Left blank by a person, the name that was read stays.
             answer(draftId, "{\"name\": null}").expectStatus().is2xxSuccessful();
@@ -1368,18 +1363,12 @@ class DraftResourceTest extends IntegrationTestBase {
             return checks("");
         }
 
+        // Every check in the groups that are found, newest first.
         private List<Check> checks(String search) {
-            return Objects.requireNonNull(webTestClient
-                            .get()
-                            .uri("/v1/checks?search={search}", search)
-                            .headers(setAuthorisation(Roles.READ))
-                            .exchange()
-                            .expectStatus()
-                            .isOk()
-                            .expectBody(CheckList.class)
-                            .returnResult()
-                            .getResponseBody())
-                    .checks();
+            return groups(search, 1).groups().stream()
+                    .flatMap(group -> group.checks().stream())
+                    .sorted(Comparator.comparing(Check::requestedAt).reversed())
+                    .toList();
         }
 
         private WebTestClient.ResponseSpec approve(UUID draftId, String schemeId) {

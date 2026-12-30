@@ -137,8 +137,7 @@ A check is one page that a member of staff has asked for. The Funding admin asks
 | ------- | ---- | ------------ |
 | `POST /v1/checks` | `FUNDING_VALIDATOR__RW` | Asks for a page to be checked. Answers at once with status 202 and the check |
 | `GET /v1/checks/{id}` | `FUNDING_VALIDATOR__RO` | One check, and how it is getting on |
-| `GET /v1/checks` | `FUNDING_VALIDATOR__RO` | The checks, newest first, 25 to a page. `page` says which page, from 1, and `search` finds part of an address or of a scheme's name |
-| `GET /v1/checks/by-draft` | `FUNDING_VALIDATOR__RO` | The same checks, with those for one draft together. See [The list by draft](#the-list-by-draft) |
+| `GET /v1/checks/by-draft` | `FUNDING_VALIDATOR__RO` | The checks, with those for one draft together, 25 groups to a page. `page` says which page, from 1, and `search` finds part of an address or of a scheme's name |
 | `DELETE /v1/checks/{id}` | `FUNDING_VALIDATOR__RW` | [Deletes](#deleting) a check whose page could not be read |
 
 For example, on a laptop:
@@ -153,8 +152,8 @@ curl --request POST http://localhost:8081/v1/checks \
 - **The address** must be a secure web address. Any other is refused at once, with a reason that can be shown to the person. Where it leads is checked when the page is fetched.
 - **The same address** is not checked twice at once. If it is already waiting or being checked, the answer is that check, with status 200.
 - **The draft.** Once the page is read, it starts a new draft. To add it to a draft instead, such as a scheme's page on who can apply, send the draft's ID as `draftId`. See [Drafts](#drafts).
-- **The list** gives the checks on one page, with the total number of checks and of pages. `GET /v1/checks?search=growth&page=2` is the second page of those with "growth" in the page's address or in the name of the draft's scheme. Capital and small letters are the same. Each check has the scheme's name as `schemeName`, once there is one: what a person gave, or else the first name read from the pages.
-- <a id="the-list-by-draft"></a>**The list by draft** has one group for each draft, with every check for it in the order they were asked for, and one for each check that has no draft. It is for a page that shows one row for each scheme. The group last asked for a check is first. `page` and `search` work on groups: a search finds the whole group if any of its addresses, or its scheme's name, has the text, and a group is never split between two pages. A group can have a check that could not be read, and a later one of the same address that could.
+- **The list** has one group for each draft, with every check for it in the order they were asked for, and one for each check that has no draft. It is for a page that shows one row for each scheme. The group last asked for a check is first. Each group, and each check in it, has the scheme's name as `schemeName`, once there is one: what a person gave, or else the first name read from the pages. A group can have a check that could not be read, and a later one of the same address that could.
+- **Search and pages** work on groups. `GET /v1/checks/by-draft?search=growth&page=2` is the second page of the groups with "growth" in any of their addresses or in the name of their scheme. Capital and small letters are the same. A group is found whole, and is never split between two pages. The list gives the total number of groups and of pages.
 - **One person** can ask for 30 checks in an hour. After that the answer is status 429, and `Retry-After` says how long to wait.
 
 | State | What it means |

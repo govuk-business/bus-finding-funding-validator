@@ -38,7 +38,7 @@ These lines need no action:
 
 | Message | What it means |
 | ------- | ------------- |
-| `GET /v1/checks 200 in 12 ms`, and the like | One request |
+| `GET /v1/checks/by-draft 200 in 12 ms`, and the like | One request |
 | `Fetched a page` | The outcome of a fetch, with the identifier of its record in `page_fetches`. The address is in the record |
 | `Checked a page` | The check is ready for review. It gives the draft its page is in |
 | `A page will be tried again` | The check failed for a reason that may pass, given as `problem`. It is tried again after the time given as `in` |
