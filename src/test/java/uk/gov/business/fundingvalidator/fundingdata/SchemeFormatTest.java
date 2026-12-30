@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import uk.gov.business.fundingvalidator.fundingdata.SchemeFormat.Kind;
 
@@ -173,5 +174,25 @@ class SchemeFormatTest {
             map.put((String) namesAndKinds[i], (Kind) namesAndKinds[i + 1]);
         }
         return map;
+    }
+
+    @Test
+    void whatOnlyTheApiSetsIsNotPartOfTheFormat() {
+        var specification = StandInFundingData.specification();
+        var properties = (ObjectNode) specification.at("/components/schemas/Scheme/properties");
+        properties
+                .putObject("pageUnchangedOn")
+                .put("format", "date")
+                .put("readOnly", true)
+                .putArray("type")
+                .add("string")
+                .add("null");
+
+        ((ArrayNode) specification.at("/components/schemas/Scheme/required")).add("pageUnchangedOn");
+
+        var format = SchemeFormat.of(specification);
+
+        assertThat(format.properties()).doesNotContainKey("pageUnchangedOn").containsKey("checkedOn");
+        assertThat(format.required()).doesNotContain("pageUnchangedOn").contains("checkedOn");
     }
 }

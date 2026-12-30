@@ -75,7 +75,7 @@ It is set up to run beside the other services on one laptop:
 
 To see what the [AI reader](#the-ai-reader) adds to a draft, start the validator with `AI_READER=made-up`. It calls nothing.
 
-To build drafts, run the funding data API too, and start the validator with `FUNDING_DATA_API_ADDRESS=http://localhost:8080` and `FUNDING_DATA_API_TOKEN` set to a token from the API's own `scripts/local-token.sh`, which has its read role. Without them, each check ends with `funding-data-not-set-up`.
+To build drafts, run the funding data API too, and start the validator with `FUNDING_DATA_API_ADDRESS=http://localhost:8080` and `FUNDING_DATA_API_TOKEN` set to a token from the API's own `scripts/local-token.sh`, which has its read role. That is enough for drafts. To record that a page has not changed, it needs the role in [Settings](#settings) instead. Without them, each check ends with `funding-data-not-set-up`.
 
 To stop the database, run `docker compose stop`. To delete it and start again, run `docker compose down --volumes`.
 
@@ -204,7 +204,7 @@ A page that cannot be read is a result to record, not an error:
 
 ## Reading the pages of published schemes
 
-The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. It changes nothing and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
+The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. If a page has not changed, it records the day with the funding data API. It changes nothing else and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
 
 It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's computer does not read outside sites by accident. `P7D` reads them every week. It also needs `SITE_CONTACT` and the settings for the funding data API.
 
@@ -222,6 +222,7 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
   | `could-not-be-read` | The page could not be read this time. The next time, it is compared with the last time it was read |
 
 - **What does not count as a change** is a difference in the menus, the site's own header, the footer or the layout, in the date the page was last updated or viewed, or in how many reviews a provider has. Anything else in the page's own words counts, such as a list of news or a customer's quote. A change that is missed does more harm than one that did not matter.
+- **When the result is `no-change`**, the validator sends the day to the funding data API for each scheme with that page, and the API publishes it as `pageUnchangedOn`. That is not the same as `checkedOn`, which says when a person last checked the details with the provider. Nothing is sent for any other result. If the API does not take it, the log has a warning, the result here stays, and the next run sends a later day.
 - **Where it is kept** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other: see `PAGE_COPIES_KEPT_FOR`. The lines that differ are removed with the copies they are from. If the setting is taken away, the latest copies stay.
 
 ## Reading a scheme's details
@@ -516,7 +517,7 @@ All settings are environment variables. `src/main/resources/application.yml` lis
 | `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | Who issues the tokens and who they are for. They are `govuk-business` and `funding-validator` unless set |
 | `SITE_CONTACT` | How the owner of a site can reach us: a secure web address or an email address. It is sent with every request for a page. The validator starts without it, but fetches nothing |
 | `FUNDING_DATA_API_ADDRESS` | Where the funding data API is, such as `https://funding-data.example`, with no path. It must be a secure web address, except `http://localhost` on a laptop. The validator starts without it, but builds no draft |
-| `FUNDING_DATA_API_TOKEN` | A token for the funding data API with its read role, `FUNDING_DATA__RO`, and no other. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator`, which gives the read role |
+| `FUNDING_DATA_API_TOKEN` | A token for the funding data API with the role `FUNDING_DATA__PAGE_UNCHANGED__RW`, and no other. It can read, and record that a scheme's page has not changed. It cannot change a scheme. With the read role, `FUNDING_DATA__RO`, everything works but that. It is never logged. On Heroku the API's **Issue a token** workflow sets it, with the address. Elsewhere, whoever holds the API's private key issues it with the API's `scripts/issue-token.sh --client funding-validator --role FUNDING_DATA__PAGE_UNCHANGED__RW`, with a key that the API's `TOKEN_WRITE_KEYS` setting allows |
 | `PUBLISHED_PAGES_READ_EVERY` | How often to [read the pages of the published schemes](#reading-the-pages-of-published-schemes), such as `P7D` for every week. A day at least. They are not read unless it is set |
 | `PAGE_COPIES_KEPT_FOR` | How long the copy of a page is kept, unless it is one of a draft's pages, which are kept until it is agreed how long to keep them, or the latest copy of a published scheme's page. `P90D`, 90 days, unless set. What is removed cannot be put back, so the validator does not start if it is less than a day. What the AI reader replied about a page is removed with its copy |
 | `AI_READER` | Whether an [AI reader](#the-ai-reader) reads each page as well as code. `off` unless set. `made-up` chooses the reader that calls nothing, for a developer's computer. `anthropic` and `gemini` choose one that asks a model. The validator does not start with any other value. Leave it unset on Heroku until there is an approved route to a model |

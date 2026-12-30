@@ -3,7 +3,10 @@ package uk.gov.business.fundingvalidator.fundingdata;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -25,6 +28,11 @@ public final class StandInFundingData implements FundingDataSource {
     private UnaryOperator<ObjectNode> change = UnaryOperator.identity();
     private @Nullable RuntimeException failure;
     private List<PublishedScheme> published = List.of();
+    private final List<PageUnchanged> unchanged = new ArrayList<>();
+    private @Nullable String refusedFor;
+
+    /** What the API was told about a page that has not changed. */
+    public record PageUnchanged(String schemeId, String url, LocalDate on) {}
 
     public static JsonNode specification() {
         return resource("openapi.json");
@@ -58,6 +66,26 @@ public final class StandInFundingData implements FundingDataSource {
         change = UnaryOperator.identity();
         failure = null;
         published = List.of();
+        unchanged.clear();
+        refusedFor = null;
+    }
+
+    /** What the API has been told about pages that have not changed, since {@link #reset()}. */
+    public List<PageUnchanged> unchanged() {
+        return List.copyOf(unchanged);
+    }
+
+    /** Refuses to record an unchanged page for this scheme, until {@link #reset()}. */
+    public void refuseUnchangedFor(String schemeId) {
+        this.refusedFor = schemeId;
+    }
+
+    @Override
+    public void recordPageUnchanged(String schemeId, String url, LocalDate unchangedOn) {
+        if (schemeId.equals(refusedFor)) {
+            throw new FundingDataNotAvailableException("Refused");
+        }
+        unchanged.add(new PageUnchanged(schemeId, url, unchangedOn));
     }
 
     @Override
@@ -66,6 +94,13 @@ public final class StandInFundingData implements FundingDataSource {
             throw failure;
         }
         return published;
+    }
+
+    @Override
+    public Optional<PublishedScheme> published(String schemeId) {
+        return published().stream()
+                .filter(scheme -> scheme.id().equals(schemeId))
+                .findFirst();
     }
 
     @Override

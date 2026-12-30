@@ -4,7 +4,9 @@ import static java.util.Objects.requireNonNull;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,6 +20,7 @@ import uk.gov.business.fundingvalidator.config.PageProperties;
 import uk.gov.business.fundingvalidator.config.PublishedPagesProperties;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.FetchOutcome;
+import uk.gov.business.fundingvalidator.constants.PageResult;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataSource;
@@ -30,8 +33,9 @@ import uk.gov.business.fundingvalidator.page.PageAddress;
 import uk.gov.business.fundingvalidator.reading.PageComparison;
 
 /**
- * Reads the page of every published scheme, again and again, and records whether it has changed. It changes nothing and proposes
- * nothing. It does nothing at all unless a setting says how often to read them.
+ * Reads the page of every published scheme, again and again, and records whether it has changed. If it has not, the funding
+ * data API is told, and publishes the day. Otherwise it changes nothing and proposes nothing. It does nothing at all
+ * unless a setting says how often to read them.
  */
 @Service
 public class PublishedPageReader {
@@ -44,6 +48,9 @@ public class PublishedPageReader {
     // How long to wait before asking for the schemes again, if they could not be had. Work is looked for every few
     // seconds, which is too often to ask.
     private static final Duration UNTIL_ASKED_AGAIN = Duration.ofMinutes(10);
+
+    // The API takes a day as it is in the United Kingdom.
+    private static final ZoneId UNITED_KINGDOM = ZoneId.of("Europe/London");
 
     private final PublishedPageQueue queue;
     private final PageFetchService pageFetchService;
@@ -110,13 +117,18 @@ public class PublishedPageReader {
     private static Map<String, List<String>> schemesByAddress(List<PublishedScheme> schemes) {
         var schemesByAddress = new LinkedHashMap<String, List<String>>();
         for (PublishedScheme scheme : schemes) {
-            if (scheme.url() != null && !CLOSED_FOR_GOOD.equals(scheme.status())) {
+            String address = addressToRead(scheme);
+            if (address != null) {
                 schemesByAddress
-                        .computeIfAbsent(asItIsAskedFor(scheme.url()), _ -> new ArrayList<>())
+                        .computeIfAbsent(address, _ -> new ArrayList<>())
                         .add(scheme.id());
             }
         }
         return schemesByAddress;
+    }
+
+    private static @Nullable String addressToRead(PublishedScheme scheme) {
+        return scheme.url() == null || CLOSED_FOR_GOOD.equals(scheme.status()) ? null : asItIsAskedFor(scheme.url());
     }
 
     // Two schemes can have the same page written in two ways. An address that cannot be asked for is kept as it is, so
@@ -154,6 +166,28 @@ public class PublishedPageReader {
             queue.finish(page, fetch.getId());
         } else {
             queue.finish(page, fetch.getId(), last.getId(), comparison);
+            if (page.getResult() == PageResult.NO_CHANGE) {
+                recordUnchanged(page, LocalDate.ofInstant(fetch.getFetchedAt(), UNITED_KINGDOM));
+            }
+        }
+    }
+
+    // The result is already recorded here, so a failure loses only the day in the API. The next run sends a later one.
+    private void recordUnchanged(ReadingRunPageEntity page, LocalDate readOn) {
+        for (String schemeId : page.getSchemeIds()) {
+            try {
+                // Asked for again, as it could have been closed or given another page since the run began.
+                fundingData
+                        .published(schemeId)
+                        .filter(scheme -> page.getAddress().equals(addressToRead(scheme)))
+                        .ifPresent(scheme ->
+                                fundingData.recordPageUnchanged(schemeId, requireNonNull(scheme.url()), readOn));
+            } catch (FundingDataNotSetUpException | FundingDataNotAvailableException e) {
+                log.warn(
+                        "Could not tell the funding data API that a scheme's page has not changed. Scheme: {}",
+                        schemeId,
+                        e);
+            }
         }
     }
 

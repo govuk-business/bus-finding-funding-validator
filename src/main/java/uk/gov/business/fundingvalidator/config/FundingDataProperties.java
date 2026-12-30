@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *
  * @param address the API's address, such as {@code https://funding-data.example}. A secure address, except on the
  *     developer's own computer. Without it the validator starts, but builds no draft
- * @param token a token for the API with the role that reads, and no other. It is never logged
+ * @param token a token for the API that can read, and record that a page has not changed. It is never logged
  */
 @ConfigurationProperties("funding-validator.funding-data")
 public record FundingDataProperties(

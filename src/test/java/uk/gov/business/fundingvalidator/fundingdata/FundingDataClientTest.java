@@ -9,6 +9,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +26,8 @@ class FundingDataClientTest {
 
     private final Map<String, Answer> answers = new ConcurrentHashMap<>();
     private final Map<String, String> tokensSent = new ConcurrentHashMap<>();
+    // The method, the kind of content and the content, by path
+    private final Map<String, String> sent = new ConcurrentHashMap<>();
     private HttpServer server;
     private volatile Duration delay = Duration.ZERO;
 
@@ -46,6 +49,11 @@ class FundingDataClientTest {
             }
             String token = exchange.getRequestHeaders().getFirst("Authorization");
             tokensSent.put(path, token == null ? "none" : token);
+            sent.put(
+                    path,
+                    exchange.getRequestMethod() + " "
+                            + exchange.getRequestHeaders().getFirst("Content-Type") + " "
+                            + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             Answer answer = answers.getOrDefault(path, new Answer(404, "{}"));
             byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -147,6 +155,63 @@ class FundingDataClientTest {
         assertThatThrownBy(() -> client(address, TOKEN).published())
                 .isInstanceOf(FundingDataNotAvailableException.class)
                 .hasMessage("The funding data API could not be read at /v1/schemes");
+    }
+
+    @Test
+    void readsOnePublishedSchemeWithTheToken() {
+        var client = client("http://127.0.0.1:" + server.getAddress().getPort(), TOKEN);
+        assertThat(client.published("growth-grant")).isEmpty(); // Not held
+
+        answers.put("/v1/schemes/growth-grant", new Answer(200, """
+                        {"id": "growth-grant", "name": "Growth Grant", "provider": "Example Council",
+                         "url": "https://example.org/growth", "type": "grant", "status": "open"}"""));
+        assertThat(client.published("growth-grant"))
+                .contains(new PublishedScheme(
+                        "growth-grant", "Growth Grant", "Example Council", "https://example.org/growth", "open"));
+        assertThat(tokensSent).containsExactlyEntriesOf(Map.of("/v1/schemes/growth-grant", "Bearer " + TOKEN));
+
+        for (var answer : new Answer[] {new Answer(403, "{}"), new Answer(500, "{}"), new Answer(200, "{\"id\": ")}) {
+            answers.put("/v1/schemes/growth-grant", answer);
+            assertThatThrownBy(() -> client.published("growth-grant"))
+                    .isInstanceOf(FundingDataNotAvailableException.class)
+                    .hasMessage("The funding data API could not be read for one scheme");
+        }
+    }
+
+    @Test
+    void recordsThatPageHasNotChangedWithTheToken() {
+        answers.put("/v1/schemes/growth-grant/page-unchanged", new Answer(204, ""));
+
+        client("http://127.0.0.1:" + server.getAddress().getPort(), TOKEN)
+                .recordPageUnchanged("growth-grant", "https://example.org/growth", LocalDate.of(2026, 12, 30));
+
+        assertThat(tokensSent)
+                .containsExactlyEntriesOf(Map.of("/v1/schemes/growth-grant/page-unchanged", "Bearer " + TOKEN));
+        assertThat(sent.get("/v1/schemes/growth-grant/page-unchanged")).startsWith("PUT application/json ");
+        assertThat(JsonMapper.builder()
+                        .build()
+                        .readTree(sent.get("/v1/schemes/growth-grant/page-unchanged")
+                                .substring("PUT application/json ".length())))
+                .isEqualTo(JsonMapper.builder().build().readTree("""
+                        {"url": "https://example.org/growth", "unchangedOn": "2026-12-30"}"""));
+    }
+
+    @Test
+    void pageThatTheApiDoesNotRecordIsReported() {
+        String address = "http://127.0.0.1:" + server.getAddress().getPort();
+        var day = LocalDate.of(2026, 12, 30);
+        assertThatThrownBy(() -> client(address, "").recordPageUnchanged("growth-grant", "https://example.org", day))
+                .isInstanceOf(FundingDataNotSetUpException.class);
+        assertThat(tokensSent).isEmpty();
+
+        // As when the token can only read, or the scheme has another page now
+        for (int status : new int[] {400, 403, 404, 500}) {
+            answers.put("/v1/schemes/growth-grant/page-unchanged", new Answer(status, "{}"));
+            assertThatThrownBy(() ->
+                            client(address, TOKEN).recordPageUnchanged("growth-grant", "https://example.org", day))
+                    .isInstanceOf(FundingDataNotAvailableException.class)
+                    .hasMessage("The funding data API did not record that a page has not changed");
+        }
     }
 
     // A person is waiting for the draft, and the Funding admin waits 10 seconds.
