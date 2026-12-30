@@ -38,7 +38,7 @@ public class ProposedChangeEntity {
     private Instant foundAt;
     private Instant updatedAt;
 
-    // What a person decided. All null unless it was rejected.
+    // What a person decided. All null unless they have. The reason is only for a rejection.
     private @Nullable String decidedBy;
     private @Nullable String decidedByService;
     private @Nullable String decidedWithToken;
@@ -75,9 +75,17 @@ public class ProposedChangeEntity {
         this.updatedAt = time;
     }
 
+    public void approve(RequestedBy person, Instant time) {
+        decide(ProposedChangeState.APPROVED, person, time);
+    }
+
     public void reject(String reason, RequestedBy person, Instant time) {
-        this.state = ProposedChangeState.REJECTED.code();
+        decide(ProposedChangeState.REJECTED, person, time);
         this.rejectionReason = reason;
+    }
+
+    private void decide(ProposedChangeState decision, RequestedBy person, Instant time) {
+        this.state = decision.code();
         this.decidedBy = person.person();
         this.decidedByService = person.service();
         this.decidedWithToken = person.tokenId();

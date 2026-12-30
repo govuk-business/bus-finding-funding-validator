@@ -19,9 +19,10 @@ public record ProposedChange(
         int version,
 
         @Schema(
-                description = "`waiting-for-review`: it is updated if the page changes again. `rejected`: a person has "
-                        + "decided against it. `withdrawn`: the page went back to what it said before anyone decided. "
-                        + "The last two are final.",
+                description = "`waiting-for-review`: it is updated if the page changes again. `approved`: a person has "
+                        + "approved it, and the scheme is changed. `rejected`: a person has decided against it. "
+                        + "`withdrawn`: the page went back to what it said before anyone decided. The last three are "
+                        + "final.",
                 requiredMode = REQUIRED)
         ProposedChangeState state,
 
@@ -59,7 +60,7 @@ public record ProposedChange(
                                 + "found, so what it says is published may be wrong. Null if the API could not be read, or if this is no longer waiting for review.")
         @Nullable Boolean outOfDate,
 
-        @Schema(description = "What a person decided. Null unless it was rejected.") @Nullable Decision decision) {
+        @Schema(description = "What a person decided. Null until they have, and if it was withdrawn.") @Nullable Decision decision) {
 
     @Schema(name = "ProposedChangeDecision", description = "A person's decision about a proposed change")
     public record Decision(
@@ -68,6 +69,5 @@ public record ProposedChange(
 
             @Schema(requiredMode = REQUIRED) Instant decidedAt,
 
-            @Schema(description = "Why it was rejected.", requiredMode = REQUIRED)
-            String reason) {}
+            @Schema(description = "Why it was rejected. Null if it was approved.") @Nullable String reason) {}
 }

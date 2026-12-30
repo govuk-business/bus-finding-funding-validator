@@ -26,6 +26,7 @@ import uk.gov.business.fundingvalidator.config.OpenApiConfiguration;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.Problem;
 import uk.gov.business.fundingvalidator.dto.ProposedChange;
+import uk.gov.business.fundingvalidator.dto.ProposedChangeApproval;
 import uk.gov.business.fundingvalidator.dto.ProposedChangeList;
 import uk.gov.business.fundingvalidator.dto.ProposedChangeRejection;
 import uk.gov.business.fundingvalidator.service.ProposedChangeService;
@@ -99,6 +100,60 @@ public class ProposedChangeResource {
             })
     public ProposedChange getProposedChange(@PathVariable UUID id) {
         return service.get(id);
+    }
+
+    @PostMapping(path = "/{id}/approve", consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PreAuthorize("hasRole('" + Roles.WRITE + "')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(
+            operationId = "approveProposedChange",
+            summary = "Record that a person has approved a proposed change",
+            description = "Change the scheme in the funding data API first, against the version of it the person was "
+                    + "shown, then send this. The validator does not change the scheme or check that it was changed. "
+                    + "Sending it again changes nothing.\n\nRequires role " + Roles.WRITE,
+            responses = {
+                @ApiResponse(responseCode = "204", description = "It is approved."),
+                @ApiResponse(
+                        responseCode = "400",
+                        description =
+                                "No person was given, or the ID or the body cannot be read. Nothing was recorded.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "401",
+                        description =
+                                NO_TOKEN
+                                        + " A token with the write role signed by a key that cannot carry it is also refused this way.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "403",
+                        description = NO_ROLE + Roles.WRITE,
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "404",
+                        description = "There is no proposed change with this ID.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "409",
+                        description =
+                                "The proposed change has changed since the version given, or was rejected or withdrawn. Nothing was recorded.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class))),
+                @ApiResponse(
+                        responseCode = "415",
+                        description = "The request body is not sent as `application/json`.",
+                        content = @Content(mediaType = PROBLEM_JSON, schema = @Schema(implementation = Problem.class)))
+            })
+    public void approveProposedChange(
+            @PathVariable UUID id,
+            @Parameter(
+                            description = PERSON,
+                            required = true,
+                            example = "team-1",
+                            schema = @Schema(type = "string", pattern = "^" + RequestedBy.PERSON_PATTERN + "$"))
+                    @RequestHeader(name = RequestedBy.HEADER, required = false)
+                    @Nullable String person,
+            @RequestBody ProposedChangeApproval approval,
+            @Parameter(hidden = true) @AuthenticationPrincipal Jwt token) {
+        service.approve(id, approval.version(), RequestedBy.of(token.getSubject(), token.getId(), person));
     }
 
     @PostMapping(path = "/{id}/reject", consumes = MediaType.APPLICATION_JSON_VALUE)
