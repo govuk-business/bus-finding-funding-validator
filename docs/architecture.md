@@ -88,6 +88,7 @@ sequenceDiagram
 2. `service/PublishedPageQueue` gives it the next page of the run that is under way. If none is left it ends the run, and says when the next is due.
 3. To start a run, the reader asks the funding data API for the published schemes. The run and its pages are then saved in one transaction, so the list of work survives a restart. The database allows only one run that has not ended.
 4. Each page is fetched as any other is, and what came of it is saved with the run. The tries, the waits and the time a page is held are those of a check.
+5. `reading/PageComparison` compares the copy with the one from the last time the page was read, and the result is saved with the page. Both copies are read by the code as it is now, so a change to the reading rules is never taken for a change to a page.
 
 ## How a scheme's details are read
 
@@ -196,6 +197,7 @@ sequenceDiagram
 | No browser, and no scripts are run | It is simpler and safer. A page that has no text until its scripts run is recorded as one we cannot read yet |
 | The list of work is a table in the database, not a queue service | It survives a restart, it can be shown to staff as it is, and there is nothing more to run or pay for. It can move to a queue service on AWS if there is ever too much work for one copy |
 | The pages of published schemes are not read as checks | A check has a person who asked for it, ends in a draft and is shown to staff. A run has none of those, and would fill the list of checks each week |
+| A page is compared by its words, and not only by the values code reads | Code cannot read every value, such as a rule about who can apply. Comparing the words finds those changes too, at the cost of some that do not matter |
 | The funding data API is read each time a draft is built, not kept | A draft always matches the API as it is now, including a data item added since. It takes two short requests, once for each page read |
 | Which details are for which type of funding is read from the funding data API | The API marks each detail that is only for one type of funding, such as the interest rate on a loan, in its published description (`x-for-type`). The validator reads the marks with the rest of the description, so it keeps no copy of the rule that could fall out of step |
 | A value that a site puts in when it has no real one is marked unclear, by its exact value | Find a Grant gives grants that are open all year a closing date of 31 March 2030. Matching that date, and not any date far ahead, keeps the dates of real long-running grants clear. Another is added to the site's rules when one is found |

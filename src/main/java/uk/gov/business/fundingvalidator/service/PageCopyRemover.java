@@ -9,10 +9,11 @@ import org.springframework.stereotype.Service;
 import uk.gov.business.fundingvalidator.config.PageProperties;
 import uk.gov.business.fundingvalidator.jpa.repository.AiReadingRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.PageFetchRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
 
 /**
  * Removes the copies of pages once they have been kept for long enough, and with each copy what the AI reader replied
- * about it, as a reply has sentences of the page in it. It runs by itself soon after the validator starts, and then
+ * about it and the lines that had changed, as both have words of the page in them. It runs by itself soon after the validator starts, and then
  * several times a day, so that one failure does not keep anything for a day too long.
  */
 @Service
@@ -22,11 +23,17 @@ public class PageCopyRemover {
 
     private final PageFetchRepository repository;
     private final AiReadingRepository aiReadings;
+    private final ReadingRunPageRepository runPages;
     private final PageProperties properties;
 
-    public PageCopyRemover(PageFetchRepository repository, AiReadingRepository aiReadings, PageProperties properties) {
+    public PageCopyRemover(
+            PageFetchRepository repository,
+            AiReadingRepository aiReadings,
+            ReadingRunPageRepository runPages,
+            PageProperties properties) {
         this.repository = repository;
         this.aiReadings = aiReadings;
+        this.runPages = runPages;
         this.properties = properties;
     }
 
@@ -40,11 +47,14 @@ public class PageCopyRemover {
             // After the copies, so that a reply is never kept for longer than its copy. One left by a failure here is
             // removed by the next run.
             int replies = aiReadings.removeRepliesOfRemovedCopies();
+            int changes = runPages.removeLinesOfRemovedCopies();
             log.info(
-                    "Removed copies of pages kept for {}. Copies removed: {}, replies of the AI reader removed: {}",
+                    "Removed copies of pages kept for {}. Copies removed: {}, replies of the AI reader removed: {}, "
+                            + "pages with lines removed: {}",
                     properties.copiesKeptFor(),
                     copies,
-                    replies);
+                    replies,
+                    changes);
         } catch (RuntimeException e) {
             // Not thrown again, so that this is the only report of it. The next run tries again.
             log.error("Old copies of pages could not be removed", e);

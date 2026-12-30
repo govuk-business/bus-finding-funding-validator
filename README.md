@@ -204,7 +204,7 @@ A page that cannot be read is a result to record, not an error:
 
 ## Reading the pages of published schemes
 
-The validator can go through the pages of the published schemes by itself, so that later work can tell when one has changed. For now it only reads them and keeps what it finds. It changes nothing and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
+The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. It changes nothing and proposes nothing. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
 
 It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's computer does not read outside sites by accident. `P7D` reads them every week. It also needs `SITE_CONTACT` and the settings for the funding data API.
 
@@ -212,7 +212,17 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
 - **Each page** is fetched as [any other](#fetching-a-page), one at a time, and tried again as a [check](#checks) is. A check that a person has asked for comes first, so it waits for one page at most.
 - **If the validator stops** part way through a run, it carries on where it stopped.
 - **If there is no list of schemes**, because the API cannot be read or nothing is published, it asks again ten minutes later.
-- **What came of it** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other: see `PAGE_COPIES_KEPT_FOR`. If the setting is taken away, the latest copies stay.
+- **What came of each page** is one of these:
+
+  | Result | What it means |
+  | ------ | ------------- |
+  | `first-reading` | There is nothing to compare it with. It does not mean that what is published about the scheme is right |
+  | `no-change` | Nothing that could matter to a business is different |
+  | `changed` | The words of the page, or the values code reads from it, are different. The lines that differ are kept, and so are the names of the data items that code reads differently |
+  | `could-not-be-read` | The page could not be read this time. The next time, it is compared with the last time it was read |
+
+- **What does not count as a change** is a difference in the menus, the site's own header, the footer or the layout, in the date the page was last updated or viewed, or in how many reviews a provider has. Anything else in the page's own words counts, such as a list of news or a customer's quote. A change that is missed does more harm than one that did not matter.
+- **Where it is kept** is in the tables `reading_runs` and `reading_run_pages`, and the log has a line as each run ends. The latest copy of each page is kept for as long as its scheme is in the latest run, to compare the next one with. Earlier copies are kept for as long as any other: see `PAGE_COPIES_KEPT_FOR`. The lines that differ are removed with the copies they are from. If the setting is taken away, the latest copies stay.
 
 ## Reading a scheme's details
 

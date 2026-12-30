@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +29,7 @@ import uk.gov.business.fundingvalidator.config.PublishedPagesProperties;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.CheckState;
 import uk.gov.business.fundingvalidator.constants.FetchOutcome;
+import uk.gov.business.fundingvalidator.constants.PageResult;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableException;
 import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
 import uk.gov.business.fundingvalidator.fundingdata.StandInFundingData;
@@ -154,7 +156,8 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         });
         assertThat(fetches.findById(pagesOf(run).getFirst().getPageFetchId()))
                 .hasValueSatisfying(fetch -> assertThat(fetch.getCopy()).contains("Growth Grant"));
-        assertThat(output.getAll()).contains("Run: " + run.getId() + ", read: 2, could not be read: 0");
+        assertThat(output.getAll())
+                .contains("Run: " + run.getId() + ", first reading: 2, no change: 0, changed: 0, could not be read: 0");
         // It only reads. Nothing is asked of a person.
         assertThat(checks.count()).isZero();
         assertThat(drafts.count()).isZero();
@@ -172,6 +175,70 @@ class PublishedPageReaderTest extends IntegrationTestBase {
                 .singleElement()
                 .satisfies(page -> assertThat(page.getSchemeIds()).containsExactly("grant", "same"));
         assertThat(fetches.count()).isOne();
+    }
+
+    @Test
+    void eachPageIsComparedWithTheLastTimeItWasRead(CapturedOutput output) {
+        site.page(GRANT, "<h1>Growth Grant</h1><p>Up to £5,000</p>").page(LOAN, "<h1>Growth Loan</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
+        runUntilFinished();
+        var first = latestRun();
+        assertThat(pagesOf(first))
+                .extracting(ReadingRunPageEntity::getResult, ReadingRunPageEntity::getComparedWithId)
+                .containsOnly(tuple(PageResult.FIRST_READING, null));
+
+        // The grant's page cannot be read the second time.
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+        site.page(LOAN, "<nav>New menu</nav><h1>Growth Loan</h1>");
+        runAgain();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.COULD_NOT_BE_READ);
+        assertThat(page(LOAN).getResult()).isEqualTo(PageResult.NO_CHANGE);
+        assertThat(page(LOAN).getChangedItems()).isNull();
+        assertThat(page(LOAN).getLinesAdded()).isNull();
+
+        // So the third time, it is compared with the first.
+        site.page(GRANT, "<h1>Growth Grant</h1><p>Up to £9,000</p>");
+        runAgain();
+        var grant = page(GRANT);
+        assertThat(grant.getResult()).isEqualTo(PageResult.CHANGED);
+        assertThat(grant.getComparedWithId())
+                .isEqualTo(pagesOf(first).getFirst().getPageFetchId());
+        assertThat(grant.getLinesRemoved()).containsExactly("Up to £5,000");
+        assertThat(grant.getLinesAdded()).containsExactly("Up to £9,000");
+        assertThat(output.getAll()).contains("first reading: 0, no change: 1, changed: 1, could not be read: 0");
+
+        // The lines are words of the two copies, so each goes when the copy it is from does.
+        removeCopy(grant.getComparedWithId());
+        remover.remove();
+        assertThat(page(GRANT).getLinesRemoved()).isNull();
+        assertThat(page(GRANT).getLinesAdded()).containsExactly("Up to £9,000");
+        removeCopy(grant.getPageFetchId());
+        remover.remove();
+        assertThat(page(GRANT).getLinesAdded()).isNull();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.CHANGED);
+
+        // There is then nothing to compare the next one with.
+        runAgain();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.FIRST_READING);
+    }
+
+    @Test
+    void onlySoManyLinesAreKept() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        var lines = new StringBuilder("<p>").append("a".repeat(2_000)).append("</p>");
+        for (int i = 0; i < 250; i++) {
+            lines.append("<p>Line ").append(i).append("</p>");
+        }
+        site.page(GRANT, "<h1>Growth Grant</h1>" + lines);
+
+        runAgain();
+
+        assertThat(page(GRANT).getLinesAdded())
+                .hasSize(201)
+                .startsWith("a".repeat(1_000) + "…", "Line 0")
+                .endsWith("… and more lines: 51");
     }
 
     @Test
@@ -264,7 +331,9 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         assertThat(pagesOf(latestRun()))
                 .extracting(ReadingRunPageEntity::getStarts)
                 .containsOnly(1);
-        assertThat(output.getAll()).contains("read: 0, could not be read: 2").doesNotContain("funding.example/old");
+        assertThat(output.getAll())
+                .contains("first reading: 0, no change: 0, changed: 0, could not be read: 2")
+                .doesNotContain("funding.example/old");
     }
 
     @Test
@@ -474,6 +543,23 @@ class PublishedPageReaderTest extends IntegrationTestBase {
             reader.run();
         }
         assertThat(latestRun().getFinishedAt()).isNotNull();
+    }
+
+    private void removeCopy(UUID fetchId) {
+        jdbcClient
+                .sql("update page_fetches set copy = null, copy_removed_at = now() where id = ?")
+                .param(fetchId)
+                .update();
+    }
+
+    // As a week later.
+    private void runAgain() {
+        jdbcClient
+                .sql("update reading_runs set started_at = started_at - interval '7 days'")
+                .update();
+        reader = reader(WEEK, CONTACT);
+        reader.run();
+        runUntilFinished();
     }
 
     private ReadingRunEntity latestRun() {

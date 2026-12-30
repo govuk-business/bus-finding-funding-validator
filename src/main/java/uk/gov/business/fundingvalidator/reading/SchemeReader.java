@@ -56,8 +56,8 @@ public final class SchemeReader {
     private final @Nullable SiteRules site;
     private final List<Candidate> candidates = new ArrayList<>();
 
-    private SchemeReader(String copy, String address, Instant fetchedAt) {
-        this.page = Jsoup.parse(copy, address);
+    private SchemeReader(Document page, String address, Instant fetchedAt) {
+        this.page = page;
         this.lines = PageLine.of(page);
         this.address = address;
         this.fetchedAt = fetchedAt;
@@ -70,7 +70,12 @@ public final class SchemeReader {
      * @param fetchedAt when it was fetched
      */
     public static SchemeReading read(String copy, String address, Instant fetchedAt) {
-        return new SchemeReader(copy, address, fetchedAt).read();
+        return read(Jsoup.parse(copy, address), address, fetchedAt);
+    }
+
+    /** For a copy that is read for more than one thing, so that it is not held in memory twice. */
+    static SchemeReading read(Document page, String address, Instant fetchedAt) {
+        return new SchemeReader(page, address, fetchedAt).read();
     }
 
     private SchemeReading read() {

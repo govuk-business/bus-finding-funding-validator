@@ -5,15 +5,22 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
+import uk.gov.business.fundingvalidator.constants.DataItem;
+import uk.gov.business.fundingvalidator.constants.PageResult;
+import uk.gov.business.fundingvalidator.reading.PageComparison;
 
 /** One page to read in a run through the pages of the published schemes, and what came of it. */
 @Entity
 @Table(name = "reading_run_pages")
 public class ReadingRunPageEntity {
+
+    private static final int MOST_LINES = 200;
+    private static final int LONGEST_LINE = 1_000;
 
     @Id
     private UUID id;
@@ -30,6 +37,11 @@ public class ReadingRunPageEntity {
     private @Nullable UUID pageFetchId;
     private @Nullable String problem;
     private @Nullable Instant finishedAt;
+    private @Nullable String result;
+    private @Nullable UUID comparedWithId;
+    private @Nullable List<String> changedItems;
+    private @Nullable List<String> linesRemoved;
+    private @Nullable List<String> linesAdded;
 
     /** For the mapping library, which makes an empty one and fills it in. */
     protected ReadingRunPageEntity() {}
@@ -54,12 +66,41 @@ public class ReadingRunPageEntity {
         this.pageFetchId = pageFetchId;
     }
 
+    /** Ends the first reading of a page, with nothing to compare it with. */
     public void finish(UUID pageFetchId, Instant time) {
+        result = PageResult.FIRST_READING.code();
         this.pageFetchId = pageFetchId;
         finishedAt = time;
     }
 
+    /** @param comparedWithId the fetch from the time before */
+    public void finish(UUID pageFetchId, UUID comparedWithId, PageComparison comparison, Instant time) {
+        finish(pageFetchId, time);
+        this.comparedWithId = comparedWithId;
+        if (comparison.hasChanged()) {
+            result = PageResult.CHANGED.code();
+            changedItems = comparison.items().stream().map(DataItem::apiName).toList();
+            linesRemoved = shortened(comparison.removed());
+            linesAdded = shortened(comparison.added());
+        } else {
+            result = PageResult.NO_CHANGE.code();
+        }
+    }
+
+    // A page that is written afresh does not need every line here, as its copy is kept too.
+    private static List<String> shortened(List<String> lines) {
+        var kept = new ArrayList<String>();
+        for (String line : lines.subList(0, Math.min(lines.size(), MOST_LINES))) {
+            kept.add(line.length() <= LONGEST_LINE ? line : line.substring(0, LONGEST_LINE) + "…");
+        }
+        if (lines.size() > MOST_LINES) {
+            kept.add("… and more lines: " + (lines.size() - MOST_LINES));
+        }
+        return kept;
+    }
+
     public void giveUp(CheckProblem problem, @Nullable UUID pageFetchId, Instant time) {
+        result = PageResult.COULD_NOT_BE_READ.code();
         this.problem = problem.code();
         this.pageFetchId = pageFetchId;
         finishedAt = time;
@@ -101,5 +142,30 @@ public class ReadingRunPageEntity {
 
     public @Nullable Instant getFinishedAt() {
         return finishedAt;
+    }
+
+    /** Null if it has not ended, or ended before pages were compared. */
+    public @Nullable PageResult getResult() {
+        return result == null ? null : PageResult.of(result);
+    }
+
+    /** The fetch it was compared with. Null if there was none. */
+    public @Nullable UUID getComparedWithId() {
+        return comparedWithId;
+    }
+
+    /** The data items for which code reads something different. Null unless the page has changed. */
+    public @Nullable List<String> getChangedItems() {
+        return changedItems;
+    }
+
+    /** The lines that were there the time before. Null unless the page has changed, or once that copy is removed. */
+    public @Nullable List<String> getLinesRemoved() {
+        return linesRemoved;
+    }
+
+    /** The lines that were not there the time before. Null unless the page has changed, or once its copy is removed. */
+    public @Nullable List<String> getLinesAdded() {
+        return linesAdded;
     }
 }
