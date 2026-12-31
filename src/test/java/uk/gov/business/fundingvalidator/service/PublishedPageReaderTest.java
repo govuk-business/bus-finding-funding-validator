@@ -20,6 +20,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -103,6 +106,9 @@ class PublishedPageReaderTest extends IntegrationTestBase {
 
     @Autowired
     private ChangeProposer proposer;
+
+    @Autowired
+    private ClosingDateChecker closingDates;
 
     @Autowired
     private JdbcClient jdbcClient;
@@ -194,7 +200,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
                 .containsOnly(tuple(PageResult.FIRST_READING, null));
 
         // The grant's page cannot be read the second time.
-        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+        site.on(GRANT, StandInSite.answer(403, "text/html", "No"));
         site.page(LOAN, "<nav>New menu</nav><h1>Growth Loan</h1>");
         runAgain();
         assertThat(page(GRANT).getResult()).isEqualTo(PageResult.COULD_NOT_BE_READ);
@@ -246,7 +252,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         assertThat(fundingData.unchanged()).isEmpty();
 
         site.page(LOAN, "<h1>Growth Loan</h1><p>Closed</p>");
-        site.on(gone, StandInSite.answer(404, "text/html", "Gone"));
+        site.on(gone, StandInSite.answer(403, "text/html", "No"));
         runAgain();
 
         var today = LocalDate.now(ZoneId.of("Europe/London"));
@@ -410,13 +416,13 @@ class PublishedPageReaderTest extends IntegrationTestBase {
     }
 
     @Test
-    void pageThatIsNotThereOrCannotBeAskedForIsRecordedAndNotTriedAgain(CapturedOutput output) {
-        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+    void pageThatIsRefusedOrCannotBeAskedForIsRecordedAndNotTriedAgain(CapturedOutput output) {
+        site.on(GRANT, StandInSite.answer(403, "text/html", "No"));
         fundingData.publish(scheme("grant", GRANT, "open"), scheme("old", "http://funding.example/old", "open"));
 
         runUntilFinished();
 
-        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.NOT_FOUND);
+        assertThat(page(GRANT).getProblem()).isEqualTo(CheckProblem.REFUSED);
         assertThat(page("http://funding.example/old").getProblem()).isEqualTo(CheckProblem.ADDRESS_NOT_ALLOWED);
         assertThat(pagesOf(latestRun()))
                 .extracting(ReadingRunPageEntity::getStarts)
@@ -424,6 +430,156 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         assertThat(output.getAll())
                 .contains("first reading: 0, no change: 0, changed: 0, could not be read: 2")
                 .doesNotContain("funding.example/old");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {404, 410})
+    void pageThatIsNotThereIsReadAgainADayLaterBeforeItIsSaidToHaveGone(int status, CapturedOutput output) {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        var first = latestRun();
+        site.on(GRANT, StandInSite.answer(status, "text/html", "Not here"));
+
+        startNextRun();
+
+        assertThat(page(GRANT).getResult()).isNull();
+        assertThat(page(GRANT).getFirstGoneAt()).isNotNull();
+        assertThat(Duration.between(Instant.now(), page(GRANT).getStartAfter())).isGreaterThan(Duration.ofHours(23));
+        reader.run();
+        assertThat(latestRun().getFinishedAt()).isNull();
+        endWaits();
+        runUntilFinished();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.GONE);
+        assertThat(page(GRANT).getProblem()).isNull();
+        assertThat(output.getAll()).contains("changed: 0, could not be read: 0, gone: 1");
+
+        // The next time there is no need to wait, as it had gone the last time.
+        runAgain();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.GONE);
+
+        // Once it is back, it is compared with the last time it was read. After that, it would have to go twice again.
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        runAgain();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.NO_CHANGE);
+        assertThat(page(GRANT).getComparedWithId())
+                .isEqualTo(pagesOf(first).getFirst().getPageFetchId());
+        site.on(GRANT, StandInSite.answer(status, "text/html", "Not here"));
+        startNextRun();
+        assertThat(page(GRANT).getResult()).isNull();
+    }
+
+    @Test
+    void pageThatIsMissingOnceAndComesBackHasNotGone() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Not here"));
+        startNextRun();
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        endWaits();
+
+        runUntilFinished();
+
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.NO_CHANGE);
+        assertThat(fundingData.unchanged()).hasSize(1);
+    }
+
+    @Test
+    void siteThatRefusesOrFailsTheSecondTimeHasNotSaidThePageHasGone() {
+        site.page(GRANT, "<h1>Growth Grant</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Not here"));
+        startNextRun();
+        site.on(GRANT, StandInSite.answer(500, "text/html", "Broken"));
+        for (int i = 0; i < 3; i++) {
+            endWaits();
+            reader.run();
+        }
+
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.COULD_NOT_BE_READ);
+    }
+
+    @Test
+    void siteThatCannotBeFoundAtAllHasNotSaidThePageHasGone() {
+        String nowhere = "https://nowhere.example/grant";
+        fundingData.publish(scheme("grant", nowhere, "open"));
+
+        runUntilFinished();
+
+        assertThat(page(nowhere).getProblem()).isEqualTo(CheckProblem.NOT_FOUND);
+        assertThat(page(nowhere).getResult()).isEqualTo(PageResult.COULD_NOT_BE_READ);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        // Its own home page
+        "https://funding.example/, GONE",
+        "https://www.funding.example/, GONE",
+        // Another page, or the front of another site, which a scheme can move to
+        "https://funding.example/grants, CHANGED",
+        "https://funding.example/?p=12, CHANGED",
+        "https://other.example/, CHANGED"
+    })
+    void pageThatLeadsToItsSitesHomePageHasGone(String to, PageResult result) {
+        site.page(GRANT, "<h1>Growth Grant</h1>").page(to, "<h1>Welcome</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        site.redirect(GRANT, to);
+
+        startNextRun();
+        endWaits();
+        runUntilFinished();
+
+        assertThat(page(GRANT).getResult()).isEqualTo(result);
+    }
+
+    @Test
+    void pageThatLeadsToTheHomePageWithoutTheWwwHasGone() {
+        String page = "https://www.funding.example/grant";
+        site.page(page, "<h1>Growth Grant</h1>").page("https://funding.example/", "<h1>Welcome</h1>");
+        fundingData.publish(scheme("grant", page, "open"));
+        runUntilFinished();
+        site.redirect(page, "https://funding.example/");
+
+        startNextRun();
+        endWaits();
+        runUntilFinished();
+
+        assertThat(page(page).getResult()).isEqualTo(PageResult.GONE);
+    }
+
+    @Test
+    void pageThatHasAlwaysLedToTheHomePageHasNotGone() {
+        site.page("https://funding.example/", "<h1>Welcome</h1>").redirect(GRANT, "https://funding.example/");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.FIRST_READING);
+
+        runAgain();
+
+        assertThat(page(GRANT).getResult()).isEqualTo(PageResult.NO_CHANGE);
+    }
+
+    @Test
+    void lastCopyOfPageThatHasGoneIsKept() {
+        site.page(GRANT, "<h1>Growth Grant</h1>").page("https://funding.example/", "<h1>Welcome</h1>");
+        fundingData.publish(scheme("grant", GRANT, "open"));
+        runUntilFinished();
+        var first = latestRun();
+        site.redirect(GRANT, "https://funding.example/");
+        startNextRun();
+        endWaits();
+        runUntilFinished();
+        jdbcClient
+                .sql("update page_fetches set fetched_at = fetched_at - interval '200 days'")
+                .update();
+
+        remover.remove();
+
+        assertThat(hasCopy(first, GRANT)).isTrue();
+        assertThat(hasCopy(latestRun(), GRANT)).isFalse();
     }
 
     @Test
@@ -475,7 +631,8 @@ class PublishedPageReaderTest extends IntegrationTestBase {
     void checkThatPersonAsksForComesBeforeTheRestOfRun() {
         site.page(GRANT, "<p>One</p>").page(LOAN, "<p>Two</p>").page("https://funding.example/new", "<h1>New</h1>");
         fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "open"));
-        var worker = new BackgroundWorker(new CheckWorker(checkQueue, fetchService, draftService), proposer, reader);
+        var worker = new BackgroundWorker(
+                new CheckWorker(checkQueue, fetchService, draftService), proposer, closingDates, reader);
         worker.run();
         worker.run();
         var check = checkService
@@ -572,7 +729,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
         var second = latestRun();
 
         // The grant's page then fails, and the loan closes for good.
-        site.on(GRANT, StandInSite.answer(404, "text/html", "Gone"));
+        site.on(GRANT, StandInSite.answer(403, "text/html", "No"));
         fundingData.publish(scheme("grant", GRANT, "open"), scheme("loan", LOAN, "closed-permanent"));
         startedAgo(Duration.ofDays(7), second);
         reader = reader(WEEK, CONTACT);
@@ -620,6 +777,7 @@ class PublishedPageReaderTest extends IntegrationTestBase {
                 queue,
                 fetchService,
                 fundingData,
+                closingDates,
                 new PublishedPagesProperties(every),
                 new PageProperties(contact, Period.ofDays(90)));
     }
@@ -644,12 +802,18 @@ class PublishedPageReaderTest extends IntegrationTestBase {
 
     // As a week later.
     private void runAgain() {
+        startNextRun();
+        runUntilFinished();
+    }
+
+    // Starts it, and reads its first page.
+    private void startNextRun() {
         jdbcClient
                 .sql("update reading_runs set started_at = started_at - interval '7 days'")
                 .update();
         reader = reader(WEEK, CONTACT);
         reader.run();
-        runUntilFinished();
+        reader.run();
     }
 
     private ReadingRunEntity latestRun() {

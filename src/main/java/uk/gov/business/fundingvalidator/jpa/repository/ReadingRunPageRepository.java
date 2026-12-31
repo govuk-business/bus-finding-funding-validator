@@ -27,13 +27,26 @@ public interface ReadingRunPageRepository extends JpaRepository<ReadingRunPageEn
 
     List<ReadingRunPageEntity> findByRunIdOrderByAddress(UUID runId);
 
-    /** The last fetch of this address, in any run, that read the page. */
+    /** The last fetch of this address, in any run, that read the page. One that found it had gone did not. */
     @Query("""
             select fetch from ReadingRunPageEntity page join PageFetchEntity fetch on fetch.id = page.pageFetchId
             where page.address = :address and page.finishedAt is not null and page.problem is null
+            and (page.result is null or page.result <> 'gone')
             order by page.finishedAt desc
             limit 1""")
     Optional<PageFetchEntity> findLastReading(String address);
+
+    /**
+     * Whether the page had gone the last time anything could be told about it, in any run. A time when the page could not
+     * be read tells nothing.
+     */
+    @Query(nativeQuery = true, value = """
+            select coalesce((
+              select result = 'gone' from reading_run_pages
+              where address = :address and finished_at is not null and problem is null
+              order by finished_at desc
+              limit 1), false)""")
+    boolean isGone(String address);
 
     long countByRunIdAndResult(UUID runId, String result);
 
@@ -55,8 +68,8 @@ public interface ReadingRunPageRepository extends JpaRepository<ReadingRunPageEn
               or (later.copy is null and page.lines_added is not null))""")
     int removeLinesOfRemovedCopies();
 
-    /** The pages with this result for which what it means for their schemes has not been worked out, oldest first. */
-    List<ReadingRunPageEntity> findByResultAndProposedAtIsNullOrderByFinishedAtAscIdAsc(String result);
+    /** The pages with one of these results for which what it means for their schemes has not been worked out, oldest first. */
+    List<ReadingRunPageEntity> findByResultInAndProposedAtIsNullOrderByFinishedAtAscIdAsc(List<String> results);
 
     boolean existsByAddressAndResultAndProposedAtIsNull(String address, String result);
 

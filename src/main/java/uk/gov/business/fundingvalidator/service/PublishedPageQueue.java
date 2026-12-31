@@ -15,7 +15,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import uk.gov.business.fundingvalidator.constants.CheckProblem;
 import uk.gov.business.fundingvalidator.constants.PageResult;
-import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
 import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunEntity;
 import uk.gov.business.fundingvalidator.jpa.ReadingRunPageEntity;
@@ -34,6 +33,9 @@ import uk.gov.business.fundingvalidator.reading.PageComparison;
 public class PublishedPageQueue {
 
     private static final Logger log = LoggerFactory.getLogger(PublishedPageQueue.class);
+
+    // A page can be missing for an hour while a site is changed.
+    private static final Duration UNTIL_GONE_IS_BELIEVED = Duration.ofDays(1);
 
     private final ReadingRunRepository runs;
     private final ReadingRunPageRepository pages;
@@ -96,12 +98,13 @@ public class PublishedPageQueue {
                 .ifPresent(run -> {
                     log.info(
                             "Finished reading the pages of published schemes. Run: {}, first reading: {}, no change: {},"
-                                    + " changed: {}, could not be read: {}",
+                                    + " changed: {}, could not be read: {}, gone: {}",
                             run.getId(),
                             count(run, PageResult.FIRST_READING),
                             count(run, PageResult.NO_CHANGE),
                             count(run, PageResult.CHANGED),
-                            count(run, PageResult.COULD_NOT_BE_READ));
+                            count(run, PageResult.COULD_NOT_BE_READ),
+                            count(run, PageResult.GONE));
                 });
     }
 
@@ -123,7 +126,12 @@ public class PublishedPageQueue {
     public boolean isChangeWaiting(ReadingRunPageEntity page, String schemeId) {
         // In this order, so that one that is proposed between the two is not missed.
         return pages.existsByAddressAndResultAndProposedAtIsNull(page.getAddress(), PageResult.CHANGED.code())
-                || changes.existsBySchemeIdAndState(schemeId, ProposedChangeState.WAITING_FOR_REVIEW.code());
+                || changes.isPageChangeWaiting(schemeId);
+    }
+
+    /** Whether the page had gone the last time anything could be told about it. */
+    public boolean hadGone(ReadingRunPageEntity page) {
+        return pages.isGone(page.getAddress());
     }
 
     /** Records that the page was read for the first time. */
@@ -135,6 +143,21 @@ public class PublishedPageQueue {
     /** Records that the page was read, and what came of comparing it with the time before. */
     public void finish(ReadingRunPageEntity page, UUID pageFetchId, UUID comparedWithId, PageComparison comparison) {
         page.finish(pageFetchId, comparedWithId, comparison, Instant.now());
+        pages.saveAndFlush(page);
+    }
+
+    /**
+     * Records that the page has gone. It is read again a day later before that is its result, unless it had gone the last
+     * time as well.
+     */
+    public void gone(ReadingRunPageEntity page, UUID pageFetchId) {
+        var now = Instant.now();
+        if (page.getFirstGoneAt() == null && !hadGone(page)) {
+            page.goneForNow(pageFetchId, now, now.plus(UNTIL_GONE_IS_BELIEVED));
+        } else {
+            page.gone(pageFetchId, now);
+            log.info("The page of a published scheme has gone. Schemes: {}", page.getSchemeIds());
+        }
         pages.saveAndFlush(page);
     }
 

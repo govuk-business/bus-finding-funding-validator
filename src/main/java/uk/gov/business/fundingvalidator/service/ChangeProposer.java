@@ -16,6 +16,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,17 +38,19 @@ import uk.gov.business.fundingvalidator.jpa.repository.ProposedChangeRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
 
 /**
- * Puts a proposed change on the review list for each published scheme whose page has changed. It never changes a scheme:
- * a person decides.
+ * Puts a proposed change on the review list for each published scheme whose page has changed or gone. It never changes a
+ * scheme: a person decides.
  *
- * <p>It works from the changed pages that it has not looked at yet, and not as part of reading them. So a change is not
+ * <p>It works from the pages that it has not looked at yet, and not as part of reading them. So a change is not
  * lost if the funding data API is down or the validator stops, and no page is fetched again.
  *
  * <p>A change that a person has decided about does not come back while the page stays the same, because only a page that has
- * changed since the last reading gets here.
+ * changed since the last reading gets here. Nor does a page that has gone come back, until it has been read again.
  */
 @Service
 public class ChangeProposer {
+
+    static final String PROPOSED_CLOSING = "Proposed closing a scheme";
 
     private static final Logger log = LoggerFactory.getLogger(ChangeProposer.class);
 
@@ -95,7 +98,8 @@ public class ChangeProposer {
         leftUntil.values().removeIf(until -> !until.isAfter(now));
         Optional<ReadingRunPageEntity> next;
         try {
-            next = next(pages.findByResultAndProposedAtIsNullOrderByFinishedAtAscIdAsc(PageResult.CHANGED.code()));
+            next = next(pages.findByResultInAndProposedAtIsNullOrderByFinishedAtAscIdAsc(
+                    List.of(PageResult.CHANGED.code(), PageResult.GONE.code())));
         } catch (RuntimeException e) {
             // Not thrown again, so that this is the only report of it.
             log.error("The changed pages of published schemes could not be looked for", e);
@@ -124,7 +128,7 @@ public class ChangeProposer {
 
     private void propose(ReadingRunPageEntity page) {
         try {
-            List<Proposal> proposals = proposals(page);
+            List<Proposal> proposals = page.getResult() == PageResult.GONE ? forGone(page) : proposals(page);
             transaction.executeWithoutResult(_ -> {
                 // First, so that if another copy of the validator has done this page, nothing else is saved.
                 page.proposed(now());
@@ -145,6 +149,11 @@ public class ChangeProposer {
             // A person decided about the proposal at the same moment, or another copy of the validator did this page.
             log.info("A proposed change was changed at the same moment, so the page is looked at again");
         } catch (RuntimeException e) {
+            if (e instanceof DataIntegrityViolationException refused
+                    && ProposedChangeRepository.isAlreadyOpen(refused)) {
+                log.info("Another proposed change was added at the same moment, so the page is looked at again");
+                return;
+            }
             leftUntil.put(page.getId(), Instant.now().plus(LEFT_AFTER_ERROR));
             log.error("No change could be proposed for a page that has changed. Page: {}", page.getId(), e);
         }
@@ -174,17 +183,61 @@ public class ChangeProposer {
         return proposals;
     }
 
+    private List<Proposal> forGone(ReadingRunPageEntity page) {
+        if (!pages.isGone(page.getAddress())) {
+            // It has come back since, while this could not be worked out.
+            return List.of();
+        }
+        var proposals = new ArrayList<Proposal>();
+        for (String schemeId : page.getSchemeIds()) {
+            fundingData
+                    .published(schemeId)
+                    .filter(scheme -> page.getAddress().equals(PublishedPageReader.addressToRead(scheme)))
+                    .filter(scheme -> !PublishedPageReader.isClosed(scheme))
+                    .filter(scheme -> !changes.isDecidedForPageGone(scheme.id(), page.getAddress()))
+                    .map(scheme -> forGone(scheme, page))
+                    .ifPresent(proposals::add);
+        }
+        return proposals;
+    }
+
+    private @Nullable Proposal forGone(PublishedScheme scheme, ReadingRunPageEntity page) {
+        ProposedChangeEntity open = open(scheme);
+        if (open != null && open.getPageGoneId() != null && open.getAddress().equals(page.getAddress())) {
+            return null;
+        }
+        Instant now = now();
+        ProposedChangeEntity change = open == null ? new ProposedChangeEntity(scheme.id(), now) : open;
+        // An earlier change to this page is kept, as it can say why. One to a page the scheme had before is not.
+        if (!change.hasPageChange() || !change.getAddress().equals(page.getAddress())) {
+            change.noPageChange(scheme.name(), page.getAddress(), withoutChange(scheme), now);
+        }
+        change.pageGone(requireNonNull(page.getPageFetchId()), now);
+        return new Proposal(change, PROPOSED_CLOSING + ", as its page has gone", List.of());
+    }
+
+    private @Nullable ProposedChangeEntity open(PublishedScheme scheme) {
+        return changes.findBySchemeIdAndState(scheme.id(), ProposedChangeState.WAITING_FOR_REVIEW.code())
+                .orElse(null);
+    }
+
+    private String withoutChange(PublishedScheme scheme) {
+        return jsonMapper.writeValueAsString(ProposedChangeContent.withoutChange(scheme.values()));
+    }
+
     private @Nullable Proposal proposal(
             FundingData data, PublishedScheme scheme, String address, PageFetchEntity before, PageFetchEntity now) {
-        ProposedChangeEntity open = changes.findBySchemeIdAndState(
-                        scheme.id(), ProposedChangeState.WAITING_FOR_REVIEW.code())
-                .orElse(null);
-        if (open != null && !fetch(open.getPageFetchId()).getFetchedAt().isBefore(now.getFetchedAt())) {
+        ProposedChangeEntity open = open(scheme);
+        if (open != null
+                && open.getPageFetchId() != null
+                && !fetch(open.getPageFetchId()).getFetchedAt().isBefore(now.getFetchedAt())) {
             // Another copy of the validator has already looked at a later reading. This one must not undo it.
             return null;
         }
         // Everything since the page first changed, as nobody has looked at that yet.
-        PageFetchEntity first = open != null && open.getAddress().equals(address)
+        PageFetchEntity first = open != null
+                        && open.getComparedWithId() != null
+                        && open.getAddress().equals(address)
                 ? Optional.of(fetch(open.getComparedWithId()))
                         .filter(fetch -> fetch.getCopy() != null)
                         .orElse(before)
@@ -193,15 +246,22 @@ public class ChangeProposer {
                         data, scheme, PublishedPageReader.copy(first), PublishedPageReader.copy(now))
                 .orElse(null);
         if (content == null) {
-            if (open == null) {
+            if (open == null || (!open.hasPageChange() && open.getPageGoneId() == null)) {
                 // The rules for what counts as a change are different from when the page was read.
                 return null;
+            }
+            if (open.getClosingDatePassed() != null) {
+                open.noPageChange(scheme.name(), address, withoutChange(scheme), now());
+                open.pageGone(null, now());
+                return new Proposal(
+                        open, "Updated a proposed change, as the page went back to what it said", List.of());
             }
             open.withdraw(now());
             return new Proposal(open, "Withdrew a proposed change, as the page went back to what it said", List.of());
         }
-        ProposedChangeEntity change = open == null ? new ProposedChangeEntity(scheme.id(), now()) : open;
-        change.found(scheme.name(), address, jsonMapper.writeValueAsString(content), now.getId(), first.getId(), now());
+        Instant time = now();
+        ProposedChangeEntity change = open == null ? new ProposedChangeEntity(scheme.id(), time) : open;
+        change.found(scheme.name(), address, jsonMapper.writeValueAsString(content), now.getId(), first.getId(), time);
         return new Proposal(
                 change,
                 open == null ? "Proposed a change" : "Updated a proposed change",

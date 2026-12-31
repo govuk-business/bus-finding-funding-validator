@@ -4,9 +4,11 @@ import static io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import uk.gov.business.fundingvalidator.constants.ProposedChangeReason;
 
 @Schema(description = "The proposed changes that are waiting for review, the one found first at the top")
 public record ProposedChangeList(
@@ -23,18 +25,31 @@ public record ProposedChangeList(
             @Schema(description = "The scheme's name when the change was found.", requiredMode = REQUIRED)
             String schemeName,
 
-            @Schema(description = "The page that changed.", requiredMode = REQUIRED)
+            @Schema(description = "The scheme's page.", requiredMode = REQUIRED)
             String address,
 
-            @Schema(description = "When the page was first found to have changed.", requiredMode = REQUIRED)
+            @Schema(
+                    description = "Why there is something to decide. There is always at least one.",
+                    requiredMode = REQUIRED)
+            List<ProposedChangeReason> reasons,
+
+            @Schema(
+                    description = "The closing date that is published for the scheme, for `closing-date-passed`. "
+                            + "Otherwise null.")
+            @Nullable LocalDate closingDatePassed,
+
+            @Schema(description = "When the first reason was found.", requiredMode = REQUIRED)
             Instant foundAt,
 
-            @Schema(description = "When it was last updated, as the page can change again.", requiredMode = REQUIRED)
+            @Schema(
+                    description =
+                            "When it was last updated, as there can be another reason, or the page can change again.",
+                    requiredMode = REQUIRED)
             Instant updatedAt,
 
             @Schema(
                     description = "The names of the data items that differ. Empty if only other words of the page have "
-                            + "changed.",
+                            + "changed, or without the reason `page-changed`.",
                     requiredMode = REQUIRED)
             List<String> items,
 

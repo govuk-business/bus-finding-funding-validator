@@ -45,12 +45,13 @@ public interface PageFetchRepository extends JpaRepository<PageFetchEntity, UUID
               select 1 from reading_run_pages page
               where page.page_fetch_id = page_fetches.id
               and page.finished_at is not null and page.problem is null
+              and page.result is distinct from 'gone'
               and page.address in (
                 select latest.address from reading_run_pages latest
                 where latest.run_id = (select id from reading_runs order by started_at desc limit 1))
               and not exists (
                 select 1 from reading_run_pages newer
                 where newer.address = page.address and newer.finished_at > page.finished_at
-                and newer.problem is null))""")
+                and newer.problem is null and newer.result is distinct from 'gone'))""")
     int removeCopiesFetchedBy(Instant time);
 }

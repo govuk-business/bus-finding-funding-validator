@@ -21,6 +21,11 @@ import uk.gov.business.fundingvalidator.draft.DraftContent.FoundValue;
 public record ProposedChangeContent(
         Map<String, Item> items, List<String> linesRemoved, List<String> linesAdded, JsonNode scheme) {
 
+    /** For a proposal that is not about a change to the page. */
+    public static ProposedChangeContent withoutChange(JsonNode scheme) {
+        return new ProposedChangeContent(Map.of(), List.of(), List.of(), scheme);
+    }
+
     /**
      * One data item that differs.
      *

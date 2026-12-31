@@ -15,11 +15,17 @@ public class BackgroundWorker {
 
     private final CheckWorker checks;
     private final ChangeProposer changes;
+    private final ClosingDateChecker closingDates;
     private final PublishedPageReader publishedPages;
 
-    public BackgroundWorker(CheckWorker checks, ChangeProposer changes, PublishedPageReader publishedPages) {
+    public BackgroundWorker(
+            CheckWorker checks,
+            ChangeProposer changes,
+            ClosingDateChecker closingDates,
+            PublishedPageReader publishedPages) {
         this.checks = checks;
         this.changes = changes;
+        this.closingDates = closingDates;
         this.publishedPages = publishedPages;
     }
 
@@ -28,6 +34,7 @@ public class BackgroundWorker {
             fixedDelayString = "${funding-validator.checks.looked-for-every}")
     public void run() {
         if (!checks.run() && !changes.run()) {
+            closingDates.run();
             publishedPages.run();
         }
     }

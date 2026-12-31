@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Period;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.config.PageProperties;
 import uk.gov.business.fundingvalidator.config.PublishedPagesProperties;
+import uk.gov.business.fundingvalidator.constants.ProposedChangeReason;
 import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
 import uk.gov.business.fundingvalidator.constants.Roles;
 import uk.gov.business.fundingvalidator.dto.ProposedChange;
@@ -50,6 +53,7 @@ import uk.gov.business.fundingvalidator.page.PageReader;
 import uk.gov.business.fundingvalidator.page.SiteClient;
 import uk.gov.business.fundingvalidator.page.StandInSite;
 import uk.gov.business.fundingvalidator.service.ChangeProposer;
+import uk.gov.business.fundingvalidator.service.ClosingDateChecker;
 import uk.gov.business.fundingvalidator.service.PageCopyRemover;
 import uk.gov.business.fundingvalidator.service.PageFetchService;
 import uk.gov.business.fundingvalidator.service.PublishedPageQueue;
@@ -106,6 +110,7 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
     private SiteClient client;
     private PageFetchService fetchService;
     private ChangeProposer proposer;
+    private ClosingDateChecker checker;
 
     @BeforeEach
     void start() {
@@ -114,6 +119,7 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
         client = site.client("https://www.example.org/contact", QUICK);
         fetchService = new PageFetchService(new PageReader(client, QUICK), fetches);
         proposer = newProposer();
+        checker = closingDates();
     }
 
     // Other tests remove every fetch, which these would prevent.
@@ -554,7 +560,7 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
         read(GRANT, "<p>One</p>");
         site.page(LOAN, "<p>Two</p>");
         readWithoutProposing(GRANT, "<p>Two</p>");
-        var broken = pages.findByResultAndProposedAtIsNullOrderByFinishedAtAscIdAsc("changed")
+        var broken = pages.findByResultInAndProposedAtIsNullOrderByFinishedAtAscIdAsc(List.of("changed"))
                 .getFirst();
         failOnce();
 
@@ -640,6 +646,350 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
         assertThatThrownBy(() -> changes.saveAndFlush(second)).isInstanceOf(DataIntegrityViolationException.class);
     }
 
+    @Test
+    void schemeIsOnTheListTheDayAfterItsClosingDate(CapturedOutput output) {
+        var today = LocalDate.now(ZoneId.of("Europe/London"));
+        fundingData.publish(
+                closing("yesterday", today.minusDays(1), "open"),
+                closing("today", today, "open"),
+                closing("later", today.plusDays(1), "open"),
+                closing("next-round", today.minusDays(1), "closed-cyclical"),
+                closing("over", today.minusDays(1), "closed-permanent"),
+                scheme("no-date", LOAN, "open"));
+
+        lookAtClosingDates();
+
+        var listed = onlyOne();
+        assertThat(listed.schemeId()).isEqualTo("yesterday");
+        assertThat(listed.reasons()).containsExactly(ProposedChangeReason.CLOSING_DATE_PASSED);
+        assertThat(listed.closingDatePassed()).isEqualTo(today.minusDays(1));
+        assertThat(listed.items()).isEmpty();
+        assertThat(listed.outOfDate()).isFalse();
+        var change = change(listed.id());
+        assertThat(change.reasons()).containsExactly(ProposedChangeReason.CLOSING_DATE_PASSED);
+        assertThat(change.pageGone()).isNull();
+        assertThat(change.updatedAt()).isEqualTo(change.foundAt());
+        // No page is read for it.
+        assertThat(change.lastRead()).isNull();
+        assertThat(site.requests()).isEmpty();
+        assertThat(output.getAll()).contains("Proposed closing a scheme, as its closing date has passed");
+
+        // Looking again, as after a restart, changes nothing.
+        lookAtClosingDates();
+        assertThat(change(listed.id())).isEqualTo(change);
+    }
+
+    @Test
+    void closingDatesAreLookedAtOnceADayAndOnlyIfThePagesAreRead() {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        new ClosingDateChecker(changes, pages, fundingData, jsonMapper, new PublishedPagesProperties(null)).run();
+        assertThat(waiting()).isEmpty();
+
+        var checker = closingDates();
+        checker.run();
+        changes.deleteAllInBatch();
+        checker.run();
+
+        assertThat(waiting()).isEmpty();
+    }
+
+    @Test
+    void closingDatesAreLookedAtLaterIfTheApiCannotBeRead(CapturedOutput output) {
+        fundingData.fail(new FundingDataNotAvailableException("Not there"));
+        var checker = closingDates();
+        checker.run();
+        assertThat(output.getAll()).contains("Closing dates are not looked at yet");
+        fundingData.reset();
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        // It waits before it asks again.
+        checker.run();
+        assertThat(waiting()).isEmpty();
+
+        lookAtClosingDates();
+        assertThat(waiting()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"approve", "reject"})
+    void closingDateThatWasDecidedAboutDoesNotComeBackButALaterOneDoes(String decision) {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        lookAtClosingDates();
+        UUID id = onlyOne().id();
+        send(decision, id, "{\"version\": 0, \"reason\": \"Still open\"}", PERSON)
+                .expectStatus()
+                .isNoContent();
+
+        lookAtClosingDates();
+        assertThat(waiting()).isEmpty();
+        assertThat(change(id).reasons()).containsExactly(ProposedChangeReason.CLOSING_DATE_PASSED);
+        // What was published is not the words of a page, so it stays.
+        remover.remove();
+        assertThat(change(id).items()).isEmpty();
+
+        fundingData.publish(closing("grant", LocalDate.of(2026, 2, 28), "open"));
+        lookAtClosingDates();
+        assertThat(onlyOne().closingDatePassed()).isEqualTo(LocalDate.of(2026, 2, 28));
+    }
+
+    @Test
+    void proposalToCloseIsWithdrawnOnceTheSchemeIsClosedOrHasALaterDate(CapturedOutput output) {
+        fundingData.publish(
+                closing("one", LocalDate.of(2026, 1, 31), "open"), closing("two", LocalDate.of(2026, 1, 31), "open"));
+        lookAtClosingDates();
+        var ids = waiting().stream().map(ProposedChangeList.Summary::id).toList();
+        assertThat(ids).hasSize(2);
+        fundingData.publish(
+                closing("one", LocalDate.of(2026, 1, 31), "closed-cyclical"),
+                closing("two", LocalDate.of(2099, 1, 31), "open"));
+
+        lookAtClosingDates();
+
+        assertThat(waiting()).isEmpty();
+        assertThat(ids).allSatisfy(id -> {
+            assertThat(change(id).state()).isEqualTo(ProposedChangeState.WITHDRAWN);
+            // Why it was there stays on the record.
+            assertThat(change(id).closingDatePassed()).isEqualTo(LocalDate.of(2026, 1, 31));
+        });
+        assertThat(output.getAll()).contains("Withdrew a proposal to close a scheme");
+    }
+
+    @Test
+    void pageThatHasGoneIsOnTheListWithWhatItLastSaid(CapturedOutput output) {
+        fundingData.publish(scheme("grant", GRANT, "open"), scheme("next-round", GRANT, "closed-cyclical"));
+        read(GRANT, "<p>Shops can apply.</p>");
+
+        gone(GRANT);
+
+        var change = change(onlyOne().id());
+        assertThat(change.schemeId()).isEqualTo("grant");
+        assertThat(change.updatedAt()).isEqualTo(change.foundAt());
+        assertThat(change.reasons()).containsExactly(ProposedChangeReason.PAGE_GONE);
+        assertThat(Objects.requireNonNull(change.pageGone()).sentToHomePage()).isFalse();
+        var lastRead = Objects.requireNonNull(change.lastRead());
+        assertThat(lastRead.lines()).containsExactly("Growth Grant", "Shops can apply.");
+        assertThat(lastRead.readAt()).isBefore(change.pageGone().foundAt());
+        assertThat(output.getAll()).contains("Proposed closing a scheme, as its page has gone");
+
+        // Another week changes nothing.
+        gone(GRANT);
+        lookAtClosingDates();
+        assertThat(change(onlyOne().id())).isEqualTo(change);
+    }
+
+    @Test
+    void pageThatLeadsToTheHomePageSaysSo() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        site.page("https://funding.example/", "<h1>Welcome</h1>").redirect(GRANT, "https://funding.example/");
+        run();
+        proposeAll();
+
+        var change = change(onlyOne().id());
+        assertThat(change.reasons()).containsExactly(ProposedChangeReason.PAGE_GONE);
+        assertThat(Objects.requireNonNull(change.pageGone()).sentToHomePage()).isTrue();
+        assertThat(Objects.requireNonNull(
+                        Objects.requireNonNull(change.lastRead()).lines()))
+                .contains("One");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {403, 429, 500, 503})
+    void siteThatRefusesOrIsNotWorkingNeverLeadsToAProposal(int status) {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        site.on(GRANT, StandInSite.answer(status, "text/html", "No"));
+
+        run();
+        run();
+        proposeAll();
+        lookAtClosingDates();
+
+        assertThat(changes.count()).isZero();
+    }
+
+    @Test
+    void pageThatComesBackTakesTheProposalOffTheList() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        gone(GRANT);
+        UUID id = onlyOne().id();
+
+        // The schemes have been looked at today, which does not hold it up.
+        checker.run();
+        read(GRANT, "<p>One</p>");
+        // It is as it was, so the API is told so.
+        assertThat(fundingData.unchanged()).hasSize(1);
+        checker.run();
+
+        assertThat(waiting()).isEmpty();
+        assertThat(change(id).state()).isEqualTo(ProposedChangeState.WITHDRAWN);
+        assertThat(change(id).reasons()).containsExactly(ProposedChangeReason.PAGE_GONE);
+    }
+
+    @Test
+    void pageThatCameBackBeforeItWasProposedIsNotProposed() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        site.on(GRANT, StandInSite.answer(404, "text/html", "Not here"));
+        run();
+
+        read(GRANT, "<p>One</p>");
+
+        assertThat(changes.count()).isZero();
+        assertThat(proposer.run()).isFalse();
+    }
+
+    @Test
+    void schemeThatIsGivenAnotherPageIsNoLongerThereForTheOldOne() {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        read(GRANT, "<p>One</p>");
+        gone(GRANT);
+        lookAtClosingDates();
+        assertThat(onlyOne().reasons())
+                .containsExactly(ProposedChangeReason.PAGE_GONE, ProposedChangeReason.CLOSING_DATE_PASSED);
+        fundingData.publish(StandInFundingData.with(scheme("grant", LOAN, "open"), "closesOn", "\"2026-01-31\""));
+
+        lookAtClosingDates();
+
+        assertThat(onlyOne().reasons()).containsExactly(ProposedChangeReason.CLOSING_DATE_PASSED);
+        assertThat(onlyOne().address()).isEqualTo(LOAN);
+        assertThat(change(onlyOne().id()).lastRead()).isNull();
+    }
+
+    @Test
+    void anotherCopyOfTheValidatorCanAddAProposalAtTheSameMoment(CapturedOutput output) {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        read(GRANT, "<p>One</p>");
+        readWithoutProposing(GRANT, "<p>Two</p>");
+        var held = new boolean[] {false};
+        var proposerInTheWay = newProposer(justBefore(() -> {
+            if (!held[0]) {
+                held[0] = true;
+                lookAtClosingDates();
+            }
+        }));
+
+        assertThat(proposerInTheWay.run()).isTrue();
+        assertThat(output.getAll())
+                .contains("Another proposed change was added at the same moment")
+                .doesNotContain("No change could be proposed");
+        // It is not left for an hour.
+        assertThat(proposerInTheWay.run()).isTrue();
+
+        assertThat(onlyOne().reasons())
+                .containsExactly(ProposedChangeReason.PAGE_CHANGED, ProposedChangeReason.CLOSING_DATE_PASSED);
+    }
+
+    @Test
+    void pageThatComesBackWithAChangeHasChangedAndHasNotGone() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        gone(GRANT);
+        UUID id = onlyOne().id();
+
+        read(GRANT, "<p>Two</p>");
+
+        var change = change(onlyOne().id());
+        assertThat(change.id()).isEqualTo(id);
+        assertThat(change.reasons()).containsExactly(ProposedChangeReason.PAGE_CHANGED);
+        assertThat(change.pageGone()).isNull();
+        assertThat(change.linesAdded()).containsExactly("Two");
+    }
+
+    @Test
+    void goneThatWasDecidedAboutComesBackOnlyIfThePageIsReadAndGoesAgain() {
+        fundingData.publish(grant());
+        read(GRANT, "<p>One</p>");
+        gone(GRANT);
+        UUID id = onlyOne().id();
+        reject(id, change(id).version(), "It is being rebuilt", PERSON)
+                .expectStatus()
+                .isNoContent();
+
+        gone(GRANT);
+        assertThat(waiting()).isEmpty();
+
+        read(GRANT, "<p>One</p>");
+        gone(GRANT);
+        assertThat(onlyOne().id()).isNotEqualTo(id);
+    }
+
+    @Test
+    void schemeIsOnTheListOnceWithEveryReason() {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        read(GRANT, "<p>One</p>");
+        lookAtClosingDates();
+        UUID id = onlyOne().id();
+        read(GRANT, "<p>Two</p>");
+        gone(GRANT);
+
+        var change = change(onlyOne().id());
+
+        assertThat(change.id()).isEqualTo(id);
+        assertThat(change.reasons())
+                .containsExactly(
+                        ProposedChangeReason.PAGE_CHANGED,
+                        ProposedChangeReason.PAGE_GONE,
+                        ProposedChangeReason.CLOSING_DATE_PASSED);
+        assertThat(change.linesAdded()).containsExactly("Two");
+
+        // The change goes when the page is as it was, and the date stays.
+        read(GRANT, "<p>One</p>");
+        assertThat(change(id).reasons()).containsExactly(ProposedChangeReason.CLOSING_DATE_PASSED);
+        assertThat(change(id).linesAdded()).isEmpty();
+        // The date goes when it is changed, and nothing is left.
+        fundingData.publish(closing("grant", LocalDate.of(2099, 1, 31), "open"));
+        lookAtClosingDates();
+        assertThat(change(id).state()).isEqualTo(ProposedChangeState.WITHDRAWN);
+    }
+
+    @Test
+    void changeToThePageStaysWhenTheDateNoLongerApplies() {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        read(GRANT, "<p>One</p>");
+        read(GRANT, "<p>Two</p>");
+        lookAtClosingDates();
+        assertThat(onlyOne().reasons())
+                .containsExactly(ProposedChangeReason.PAGE_CHANGED, ProposedChangeReason.CLOSING_DATE_PASSED);
+        fundingData.publish(closing("grant", LocalDate.of(2099, 1, 31), "open"));
+
+        lookAtClosingDates();
+
+        assertThat(onlyOne().reasons()).containsExactly(ProposedChangeReason.PAGE_CHANGED);
+        assertThat(change(onlyOne().id()).linesAdded()).containsExactly("Two");
+    }
+
+    @Test
+    void unchangedPageIsStillRecordedWhileOnlyTheDateIsWaiting() {
+        fundingData.publish(closing("grant", LocalDate.of(2026, 1, 31), "open"));
+        read(GRANT, "<p>One</p>");
+        lookAtClosingDates();
+
+        read(GRANT, "<p>One</p>");
+
+        assertThat(fundingData.unchanged()).hasSize(1);
+    }
+
+    private static PublishedScheme closing(String id, LocalDate closesOn, String status) {
+        return StandInFundingData.with(scheme(id, GRANT, status), "closesOn", "\"" + closesOn + "\"");
+    }
+
+    private ClosingDateChecker closingDates() {
+        return new ClosingDateChecker(
+                changes, pages, fundingData, jsonMapper, new PublishedPagesProperties(Period.ofDays(7)));
+    }
+
+    // As on another day, or after a restart.
+    private void lookAtClosingDates() {
+        closingDates().run();
+    }
+
+    private void gone(String address) {
+        site.on(address, StandInSite.answer(404, "text/html", "Not here"));
+        run();
+        proposeAll();
+    }
+
     private static PublishedScheme grant() {
         return StandInFundingData.with(
                 StandInFundingData.scheme("grant", "Growth Grant", "Example Council", GRANT, "open"),
@@ -685,6 +1035,11 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
 
     private void readWithoutProposing(String address, String body) {
         site.page(address, "<h1>Growth Grant</h1>" + body);
+        run();
+    }
+
+    // A run a week after the one before, in which each page that has gone is read again a day later.
+    private void run() {
         jdbcClient
                 .sql("update reading_runs set started_at = started_at - interval '7 days'")
                 .update();
@@ -693,10 +1048,12 @@ class ProposedChangeResourceTest extends IntegrationTestBase {
                 queue,
                 fetchService,
                 fundingData,
+                checker,
                 new PublishedPagesProperties(Period.ofDays(7)),
                 new PageProperties("https://www.example.org/contact", Period.ofDays(90)));
         for (int i = 0; i < 20 && (runs.count() == before || isUnderWay()); i++) {
             reader.run();
+            jdbcClient.sql("update reading_run_pages set start_after = now()").update();
         }
         assertThat(runs.count()).isEqualTo(before + 1);
         assertThat(isUnderWay()).isFalse();

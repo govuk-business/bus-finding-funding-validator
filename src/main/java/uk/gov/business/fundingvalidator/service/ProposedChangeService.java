@@ -20,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 import uk.gov.business.fundingvalidator.change.ProposedChangeBuilder;
 import uk.gov.business.fundingvalidator.change.ProposedChangeContent;
+import uk.gov.business.fundingvalidator.constants.FetchOutcome;
 import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
 import uk.gov.business.fundingvalidator.dto.ProposedChange;
 import uk.gov.business.fundingvalidator.dto.ProposedChangeList;
@@ -27,8 +28,13 @@ import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotAvailableExcep
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataNotSetUpException;
 import uk.gov.business.fundingvalidator.fundingdata.FundingDataSource;
 import uk.gov.business.fundingvalidator.fundingdata.PublishedScheme;
+import uk.gov.business.fundingvalidator.jpa.PageFetchEntity;
 import uk.gov.business.fundingvalidator.jpa.ProposedChangeEntity;
+import uk.gov.business.fundingvalidator.jpa.repository.PageFetchRepository;
 import uk.gov.business.fundingvalidator.jpa.repository.ProposedChangeRepository;
+import uk.gov.business.fundingvalidator.jpa.repository.ReadingRunPageRepository;
+import uk.gov.business.fundingvalidator.reading.PageComparison;
+import uk.gov.business.fundingvalidator.reading.PageText;
 
 /** Gives the proposed changes to published schemes, and records what a person decides about one. */
 @Service
@@ -37,16 +43,22 @@ public class ProposedChangeService {
     private static final Logger log = LoggerFactory.getLogger(ProposedChangeService.class);
 
     private final ProposedChangeRepository changes;
+    private final ReadingRunPageRepository pages;
+    private final PageFetchRepository fetches;
     private final FundingDataSource fundingData;
     private final TransactionTemplate transaction;
     private final JsonMapper jsonMapper;
 
     public ProposedChangeService(
             ProposedChangeRepository changes,
+            ReadingRunPageRepository pages,
+            PageFetchRepository fetches,
             FundingDataSource fundingData,
             TransactionTemplate transaction,
             JsonMapper jsonMapper) {
         this.changes = changes;
+        this.pages = pages;
+        this.fetches = fetches;
         this.fundingData = fundingData;
         this.transaction = transaction;
         this.jsonMapper = jsonMapper;
@@ -65,6 +77,8 @@ public class ProposedChangeService {
                             change.getSchemeId(),
                             change.getSchemeName(),
                             change.getAddress(),
+                            change.getReasons(),
+                            change.getClosingDatePassed(),
                             change.getFoundAt(),
                             change.getUpdatedAt(),
                             List.copyOf(content.items().keySet()),
@@ -78,8 +92,14 @@ public class ProposedChangeService {
         ProposedChangeEntity change = changes.findById(id).orElseThrow(() -> new ProposedChangeNotFoundException(id));
         ProposedChangeContent content = content(change);
         Boolean outOfDate = null;
+        ProposedChange.LastRead lastRead = null;
         if (content != null && change.getState() == ProposedChangeState.WAITING_FOR_REVIEW) {
             outOfDate = isOutOfDateOrNull(content, change.getSchemeId());
+            if (change.getPageGoneId() != null || change.getClosingDatePassed() != null) {
+                lastRead = pages.findLastReading(change.getAddress())
+                        .map(ProposedChangeService::lastRead)
+                        .orElse(null);
+            }
         }
         return new ProposedChange(
                 change.getId(),
@@ -88,6 +108,10 @@ public class ProposedChangeService {
                 change.getSchemeId(),
                 change.getSchemeName(),
                 change.getAddress(),
+                change.getReasons(),
+                change.getClosingDatePassed(),
+                pageGone(change),
+                lastRead,
                 change.getFoundAt(),
                 change.getUpdatedAt(),
                 content == null ? null : content.items(),
@@ -185,6 +209,26 @@ public class ProposedChangeService {
         return decidedBy == null || decidedAt == null
                 ? null
                 : new ProposedChange.Decision(decidedBy, decidedAt, change.getRejectionReason());
+    }
+
+    private ProposedChange.@Nullable PageGone pageGone(ProposedChangeEntity change) {
+        UUID id = change.getPageGoneId();
+        return id == null
+                ? null
+                : fetches.findById(id)
+                        .map(fetch -> new ProposedChange.PageGone(
+                                fetch.getOutcome() == FetchOutcome.READ, fetch.getFetchedAt()))
+                        .orElseThrow();
+    }
+
+    // The words are not kept with the proposal, so they go when the copy does.
+    private static ProposedChange.LastRead lastRead(PageFetchEntity fetch) {
+        String copy = fetch.getCopy();
+        return new ProposedChange.LastRead(
+                fetch.getFetchedAt(),
+                copy == null
+                        ? null
+                        : PageComparison.shortened(PageText.of(copy).lines().toList()));
     }
 
     private static boolean isOutOfDate(ProposedChangeContent content, @Nullable PublishedScheme now) {

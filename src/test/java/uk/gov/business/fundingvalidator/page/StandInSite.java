@@ -37,6 +37,7 @@ public final class StandInSite implements AutoCloseable {
 
     public static final String SITE = "funding.example";
     public static final String OTHER_SITE = "other.example";
+    public static final String WWW_SITE = "www." + SITE;
 
     /** Leads to this machine too, but the stand-in's certificate is not for this name. */
     public static final String NOT_ON_CERTIFICATE = "pretender.example";
@@ -82,7 +83,8 @@ public final class StandInSite implements AutoCloseable {
                 new DnsResolver() {
                     @Override
                     public InetAddress[] resolve(String host) throws UnknownHostException {
-                        return Set.of(SITE, OTHER_SITE, NOT_ON_CERTIFICATE).contains(host)
+                        return Set.of(SITE, WWW_SITE, OTHER_SITE, NOT_ON_CERTIFICATE)
+                                        .contains(host)
                                 ? new InetAddress[] {InetAddress.getLoopbackAddress()}
                                 : others.resolve(host);
                     }
@@ -174,7 +176,7 @@ public final class StandInSite implements AutoCloseable {
                             "-dname",
                             "CN=" + SITE,
                             "-ext",
-                            "SAN=dns:" + SITE + ",dns:" + OTHER_SITE,
+                            "SAN=dns:" + SITE + ",dns:" + WWW_SITE + ",dns:" + OTHER_SITE,
                             "-validity",
                             "2",
                             "-storetype",

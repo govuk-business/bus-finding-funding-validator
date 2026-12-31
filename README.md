@@ -206,7 +206,7 @@ A page that cannot be read is a result to record, not an error:
 
 ## Reading the pages of published schemes
 
-The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. If a page has not changed, it records the day with the funding data API. If it has, it [proposes a change](#proposed-changes) for a person to decide about. It never changes a scheme. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
+The validator can go through the pages of the published schemes by itself, and tell which have changed since the time before. If a page has not changed, it records the day with the funding data API. If it has changed or gone, it [proposes a change](#proposed-changes) for a person to decide about. Once a day it also looks for schemes whose closing date has passed. It never changes a scheme. The rest is in stories under [FF-227](https://gov-uk.atlassian.net/browse/FF-227).
 
 It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's computer does not read outside sites by accident. `P7D` reads them every week. It also needs `SITE_CONTACT` and the settings for the funding data API.
 
@@ -221,7 +221,10 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
   | `first-reading` | There is nothing to compare it with. It does not mean that what is published about the scheme is right |
   | `no-change` | Nothing that could matter to a business is different |
   | `changed` | The words of the page, or the values code reads from it, are different. The lines that differ are kept, and so are the names of the data items that code reads differently |
-  | `could-not-be-read` | The page could not be read this time. The next time, it is compared with the last time it was read |
+  | `gone` | The site says there is no such page (status 404 or 410), or sends the reader from the scheme's page to its own home page, and still did a day later |
+  | `could-not-be-read` | The page could not be read this time, for example because the site refused us, was too slow or was not working. It says nothing about whether the page is still there. The next time, it is compared with the last time it was read |
+
+- **A page that seems to have gone** is read again a day later before that is its result, because a page can be missing for an hour. The run stays open until then. There is no wait if the page had gone the last time as well. If the name of the site cannot be looked up, the result is `could-not-be-read`, because the fault could be ours. An address that has always led to the home page has not gone either.
 
 - **What does not count as a change** is a difference in the menus, the site's own header, the footer or the layout, in the date the page was last updated or viewed, or in how many reviews a provider has. Anything else in the page's own words counts, such as a list of news or a customer's quote. A change that is missed does more harm than one that did not matter.
 - **When the result is `no-change`**, the validator sends the day to the funding data API for each scheme with that page, and the API publishes it as `pageUnchangedOn`. That is not the same as `checkedOn`, which says when a person last checked the details with the provider. Nothing is sent for any other result, or while an earlier change to the page is waiting for a person to decide about it. If the API does not take it, the log has a warning, the result here stays, and the next run sends a later day.
@@ -229,13 +232,23 @@ It is off unless `PUBLISHED_PAGES_READ_EVERY` is set, so that a developer's comp
 
 ## Proposed changes
 
-When the page of a published scheme has `changed`, the validator puts a proposed change on a list for a person to review. They do so in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin#changes-to-published-schemes).
+The validator puts a proposed change on a list for a person to review when there is something to decide about a published scheme. They do so in the [Funding admin](https://github.com/govuk-business/bus-finding-funding-admin#changes-to-published-schemes).
+
+| Reason | What has happened | When it is found |
+| ------ | ----------------- | ---------------- |
+| `page-changed` | The result of reading its page is `changed` | As its page is read |
+| `page-gone` | The result is `gone`. `pageGone` says how that is known | As its page is read |
+| `closing-date-passed` | The scheme is not closed, and the closing date that is published for it was yesterday or earlier. `closingDatePassed` has the date | Once a day, soon after midnight in the UK. No page is read for it |
+
+The last two are reasons to close the scheme. They are never given for one that is closed already. All three need `PUBLISHED_PAGES_READ_EVERY` to be set.
 
 - **Each scheme with that page gets its own**, unless it has closed for good, been removed or been given another page since.
 - **`items`** has each data item that code reads differently from before and that differs from what is published, with the published value, what the page says now and the words it came from. If the page no longer gives a value, `values` is empty. A data item that already differed from the page before it changed is left out, because a person chose to publish it that way.
 - **`linesRemoved` and `linesAdded`** are the lines of the page that differ. They are always there, even if `items` is empty, because a rule about who can apply is often in an ordinary sentence that code does not read. They are the words of an outside page, so show them as plain text only.
-- **A scheme has at most one open proposal.** If the page changes again before a person has decided, the same one is updated. It shows everything since the page first changed. If the page goes back to what it said, the proposal is `withdrawn`.
+- **A scheme has at most one open proposal**, which can have more than one of the `reasons`. If the page changes again before a person has decided, the same one is updated. It shows everything since the page first changed. A reason is taken away when it no longer applies: the page goes back to what it said or comes back, or the scheme is closed or given a later date. When none is left, the proposal is `withdrawn`, and keeps the last ones on its record.
 - **A change that was approved or rejected does not come back** while the page stays the same. If the page changes again, there is a new proposal, compared with the last time the page was read. So a page that shows a different quote each time can be on the list each week.
+- **A reason to close a scheme does not come back** once a person has approved or rejected the proposal, unless the closing date is changed and passes again, or the page is read again and then goes.
+- **`lastRead`** is what the page said the last time it was read, for a person who has to decide about closing the scheme. It is worked out from the copy each time, so it is not kept anywhere else.
 - **`outOfDate`** is true if the scheme has been changed or removed in the funding data API since the proposal was made or last updated. It is null if the API could not be read, or if the proposal is no longer waiting for review.
 - **Nothing here changes a published scheme.** The AI reader is not used.
 
@@ -609,7 +622,7 @@ The validator has a database of its own, which no other service reads or writes.
 | `page_fetches` | Each attempt to fetch a page: what came of it, and the copy if the page was read |
 | `drafts` | Each draft, what was built from its pages, as JSON, and what a person decided. A check's `draft_id` says which draft its page is in |
 | `reading_runs` and `reading_run_pages` | Each run through the pages of the published schemes, and what came of each page |
-| `proposed_changes` | Each change proposed to a published scheme: what differs, as JSON, and what a person decided |
+| `proposed_changes` | Each change proposed to a published scheme, or proposal to close one: why, what differs, as JSON, and what a person decided |
 | `ai_readings` | What came of asking the AI reader to read the copy of a page, with its reply. There are none while the AI reader is switched off |
 | `ai_calls` | What each call to an AI model cost, for the monthly limit. It says nothing of the page |
 

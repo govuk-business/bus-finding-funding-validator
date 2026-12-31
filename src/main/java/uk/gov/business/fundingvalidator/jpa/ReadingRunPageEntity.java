@@ -39,6 +39,7 @@ public class ReadingRunPageEntity {
     private @Nullable List<String> linesRemoved;
     private @Nullable List<String> linesAdded;
     private @Nullable Instant proposedAt;
+    private @Nullable Instant firstGoneAt;
 
     /** For the mapping library, which makes an empty one and fills it in. */
     protected ReadingRunPageEntity() {}
@@ -92,7 +93,24 @@ public class ReadingRunPageEntity {
         finishedAt = time;
     }
 
-    /** What the change means for the page's schemes has been worked out. */
+    /**
+     * The page has gone, and is to be read again before that is believed.
+     *
+     * @param nextTry when it can be read again
+     */
+    public void goneForNow(UUID pageFetchId, Instant time, Instant nextTry) {
+        firstGoneAt = time;
+        waitUntil(nextTry, pageFetchId);
+    }
+
+    /** Ends the reading of a page that has gone. */
+    public void gone(UUID pageFetchId, Instant time) {
+        result = PageResult.GONE.code();
+        this.pageFetchId = pageFetchId;
+        finishedAt = time;
+    }
+
+    /** What the change, or the page having gone, means for the page's schemes has been worked out. */
     public void proposed(Instant time) {
         proposedAt = time;
     }
@@ -158,6 +176,11 @@ public class ReadingRunPageEntity {
     /** The lines that were not there the time before. Null unless the page has changed, or once its copy is removed. */
     public @Nullable List<String> getLinesAdded() {
         return linesAdded;
+    }
+
+    /** When the page was first found to have gone in this run. Null if it has not been. */
+    public @Nullable Instant getFirstGoneAt() {
+        return firstGoneAt;
     }
 
     /** When what the change means for the page's schemes was worked out. Null if it is still to do, or nothing changed. */

@@ -9,6 +9,9 @@ public enum PageResult {
     /** Nothing that could matter to a business is different. */
     NO_CHANGE("no-change"),
     CHANGED("changed"),
+    /** The site says there is no such page, or sends the reader to its home page, and still did on another day. */
+    GONE("gone"),
+    /** It says nothing about whether the page is still there, as the site may have refused us or not been working. */
     COULD_NOT_BE_READ("could-not-be-read");
 
     private final String code;
