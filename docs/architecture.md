@@ -84,21 +84,23 @@ sequenceDiagram
 
 ## How the pages of published schemes are read
 
-1. When there is no check to do, and no [change to propose](#how-a-change-to-a-published-scheme-is-proposed), `service/BackgroundWorker` turns to `service/PublishedPageReader`. One thread does all three, so a person's check comes first and no site is read for two things at once.
+1. When there is no check to do, and no [change to propose](#how-a-change-to-a-published-scheme-is-proposed), `service/BackgroundWorker` has `service/ClosingDateChecker` look at the closing dates, if it has not done so today, and then turns to `service/PublishedPageReader`. One thread does it all, so a person's check comes first and no site is read for two things at once.
 2. `service/PublishedPageQueue` gives it the next page of the run that is under way. If none is left it ends the run, and says when the next is due.
 3. To start a run, the reader asks the funding data API for the published schemes. The run and its pages are then saved in one transaction, so the list of work survives a restart. The database allows only one run that has not ended.
 4. Each page is fetched as any other is, and what came of it is saved with the run. The tries, the waits and the time a page is held are those of a check.
-5. `reading/PageComparison` compares the copy with the one from the last time the page was read, and the result is saved with the page. Both copies are read by the code as it is now, so a change to the reading rules is never taken for a change to a page.
+5. `reading/PageComparison` compares the copy with the one from the last time the page was read, and the result is saved with the page. Both copies are read by the code as it is now, so a change to the reading rules is never taken for a change to a page. If the site says there is no such page, or sends the reader to its home page, the page is put back for a day and then read again. Only if it has still gone is that its result.
 6. If the page has not changed, the reader asks for each of its schemes again, as one could have been closed or given another page since the run began. It leaves out a scheme with an open proposed change, as the page changed before that and nobody has decided what it means. For each other scheme that still has this page, `fundingdata/FundingDataClient` sends the day it was read. This comes after the result is saved, so a failure is logged and nothing is read twice. The API refuses it if the scheme has another page by then.
 
 ## How a change to a published scheme is proposed
 
-1. When a page has changed, its row in `reading_run_pages` has no `proposed_at` until this is done. That is the list of work, so neither a restart nor a funding data API that is down can lose a change, and no page is fetched again. Its two copies are kept until then.
+1. When a page has changed or gone, its row in `reading_run_pages` has no `proposed_at` until this is done. That is the list of work, so neither a restart nor a funding data API that is down can lose a change, and no page is fetched again. Its two copies are kept until then.
 2. `service/BackgroundWorker` has `service/ChangeProposer` do one such page, after any check and before the next page of a run. If the API cannot be read, it waits ten minutes. A page that causes an error is left for an hour, so that it does not hold up the others. Later changes to the same page or scheme wait with it, so that they are always looked at in order.
 3. It asks the API for each of the page's schemes as it is now. If the scheme has an open proposal, the page is compared with the copy from before it first changed. If not, it is compared with the last time it was read.
 4. `change/ProposedChangeBuilder` takes the data items that changed on the page, reads them as `draft/DraftBuilder` does for a draft, and leaves out those that say what is already published.
 5. The proposals and `proposed_at` are saved in one transaction. The versions stop a person's decision and an update from undoing each other: if both happen at once, the page is looked at again.
-6. The proposal holds the whole scheme as it was published. `service/ProposedChangeService` compares it with what the API has each time the proposal is read, to say whether it is out of date.
+6. For a page that has gone there is nothing to compare. The reason is added to the scheme's open proposal, or to a new one, unless a person has decided about the same page since it was last read.
+7. `service/ClosingDateChecker` adds the third reason, a closing date that has passed, straight from the list of published schemes. It is also what takes back a reason to close a scheme once it no longer applies. It looks again the same day when a page that had gone comes back. It remembers only in memory which day it has looked at, because looking twice changes nothing.
+8. The proposal holds the whole scheme as it was published. `service/ProposedChangeService` compares it with what the API has each time the proposal is read, to say whether it is out of date.
 
 ## How a scheme's details are read
 

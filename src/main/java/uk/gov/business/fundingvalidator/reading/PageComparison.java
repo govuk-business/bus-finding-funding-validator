@@ -69,7 +69,8 @@ public record PageComparison(Set<DataItem> items, List<String> removed, List<Str
         return new PageComparison(items, shortened(removed), shortened(added));
     }
 
-    private static List<String> shortened(List<String> lines) {
+    /** Only so many of these lines and so much of each, with a last line that says how many more there are. */
+    public static List<String> shortened(List<String> lines) {
         var kept = new ArrayList<String>();
         for (String line : lines.subList(0, Math.min(lines.size(), MOST_LINES))) {
             kept.add(line.length() <= LONGEST_LINE ? line : line.substring(0, LONGEST_LINE) + "…");

@@ -5,14 +5,21 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import org.jspecify.annotations.Nullable;
+import uk.gov.business.fundingvalidator.constants.ProposedChangeReason;
 import uk.gov.business.fundingvalidator.constants.ProposedChangeState;
 import uk.gov.business.fundingvalidator.service.RequestedBy;
 
-/** A change to a published scheme for a person to decide about, because its page has changed. */
+/**
+ * A change to a published scheme for a person to decide about, because its page has changed, its page has gone or its
+ * closing date has passed. The last two are reasons to close it.
+ */
 @Entity
 @Table(name = "proposed_changes")
 public class ProposedChangeEntity {
@@ -33,8 +40,12 @@ public class ProposedChangeEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     private @Nullable String content;
 
-    private UUID pageFetchId;
-    private UUID comparedWithId;
+    // Both null if the page has not changed.
+    private @Nullable UUID pageFetchId;
+    private @Nullable UUID comparedWithId;
+
+    private @Nullable UUID pageGoneId;
+    private @Nullable LocalDate closingDatePassed;
     private Instant foundAt;
     private Instant updatedAt;
 
@@ -56,20 +67,50 @@ public class ProposedChangeEntity {
     }
 
     /**
+     * The page has changed. As it was read, it has not gone.
+     *
      * @param pageFetchId the copy of the page it was read from
      * @param comparedWithId the copy from before the page first changed
      */
     public void found(
             String schemeName, String address, String content, UUID pageFetchId, UUID comparedWithId, Instant time) {
+        about(schemeName, address, content, time);
+        this.pageFetchId = pageFetchId;
+        this.comparedWithId = comparedWithId;
+        this.pageGoneId = null;
+    }
+
+    /**
+     * There is no change to the page to decide about.
+     *
+     * @param content only the scheme as it is published
+     */
+    public void noPageChange(String schemeName, String address, String content, Instant time) {
+        about(schemeName, address, content, time);
+        this.pageFetchId = null;
+        this.comparedWithId = null;
+    }
+
+    private void about(String schemeName, String address, String content, Instant time) {
         this.schemeName = schemeName;
         this.address = address;
         this.content = content;
-        this.pageFetchId = pageFetchId;
-        this.comparedWithId = comparedWithId;
         this.updatedAt = time;
     }
 
-    /** The page has gone back to what it said before. */
+    /** @param pageGoneId the fetch that found that the page had gone. Null if it has not, or has come back */
+    public void pageGone(@Nullable UUID pageGoneId, Instant time) {
+        this.pageGoneId = pageGoneId;
+        this.updatedAt = time;
+    }
+
+    /** @param closingDate the date that is published. Null if it has not passed */
+    public void closingDatePassed(@Nullable LocalDate closingDate, Instant time) {
+        this.closingDatePassed = closingDate;
+        this.updatedAt = time;
+    }
+
+    /** There is no longer a reason for it. What the last ones were stays on the record. */
     public void withdraw(Instant time) {
         this.state = ProposedChangeState.WITHDRAWN.code();
         this.updatedAt = time;
@@ -122,12 +163,43 @@ public class ProposedChangeEntity {
         return content;
     }
 
-    public UUID getPageFetchId() {
+    /** Never empty. */
+    public List<ProposedChangeReason> getReasons() {
+        var reasons = new ArrayList<ProposedChangeReason>();
+        if (hasPageChange()) {
+            reasons.add(ProposedChangeReason.PAGE_CHANGED);
+        }
+        if (pageGoneId != null) {
+            reasons.add(ProposedChangeReason.PAGE_GONE);
+        }
+        if (closingDatePassed != null) {
+            reasons.add(ProposedChangeReason.CLOSING_DATE_PASSED);
+        }
+        return reasons;
+    }
+
+    public boolean hasPageChange() {
+        return comparedWithId != null;
+    }
+
+    /** The copy the change was read from. Null if the page has not changed. */
+    public @Nullable UUID getPageFetchId() {
         return pageFetchId;
     }
 
-    public UUID getComparedWithId() {
+    /** The copy from before the page first changed. Null if it has not. */
+    public @Nullable UUID getComparedWithId() {
         return comparedWithId;
+    }
+
+    /** The fetch that found that the page had gone. Null if it has not. */
+    public @Nullable UUID getPageGoneId() {
+        return pageGoneId;
+    }
+
+    /** The closing date that was published, and that has passed. Null if none has. */
+    public @Nullable LocalDate getClosingDatePassed() {
+        return closingDatePassed;
     }
 
     public Instant getFoundAt() {

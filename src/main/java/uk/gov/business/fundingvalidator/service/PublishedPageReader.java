@@ -2,6 +2,7 @@ package uk.gov.business.fundingvalidator.service;
 
 import static java.util.Objects.requireNonNull;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -55,6 +56,7 @@ public class PublishedPageReader {
     private final PublishedPageQueue queue;
     private final PageFetchService pageFetchService;
     private final FundingDataSource fundingData;
+    private final ClosingDateChecker closingDates;
     private final @Nullable Period readEvery;
 
     // Only the one thread that does the work uses it.
@@ -64,11 +66,13 @@ public class PublishedPageReader {
             PublishedPageQueue queue,
             PageFetchService pageFetchService,
             FundingDataSource fundingData,
+            ClosingDateChecker closingDates,
             PublishedPagesProperties properties,
             PageProperties pageProperties) {
         this.queue = queue;
         this.pageFetchService = pageFetchService;
         this.fundingData = fundingData;
+        this.closingDates = closingDates;
         boolean canFetch = !pageProperties.contact().isEmpty();
         this.readEvery = canFetch ? properties.readEvery() : null;
         if (properties.readEvery() != null && !canFetch) {
@@ -127,6 +131,16 @@ public class PublishedPageReader {
         return schemesByAddress;
     }
 
+    /** Whether it has closed, for good or until its next round. */
+    static boolean isClosed(PublishedScheme scheme) {
+        return scheme.status() != null && scheme.status().startsWith("closed-");
+    }
+
+    /** The day as it is in the United Kingdom, which is what a date in the funding data API means. */
+    static LocalDate day(Instant time) {
+        return LocalDate.ofInstant(time, UNITED_KINGDOM);
+    }
+
     /** The page to read for a scheme. Null if it has none, or has closed for good. */
     static @Nullable String addressToRead(PublishedScheme scheme) {
         return scheme.url() == null || CLOSED_FOR_GOOD.equals(scheme.status()) ? null : asItIsAskedFor(scheme.url());
@@ -146,12 +160,18 @@ public class PublishedPageReader {
         PageFetchEntity fetch;
         PageFetchEntity last = null;
         PageComparison comparison = null;
+        boolean gone;
+        boolean hadGone;
         try {
             fetch = pageFetchService.fetch(page.getAddress());
             if (fetch.getOutcome() == FetchOutcome.READ) {
                 last = queue.lastReading(page).orElse(null);
-                comparison = last == null ? null : PageComparison.between(copy(last), copy(fetch));
             }
+            gone = hasGone(page.getAddress(), fetch, last);
+            if (last != null && !gone) {
+                comparison = PageComparison.between(copy(last), copy(fetch));
+            }
+            hadGone = queue.hadGone(page);
         } catch (FetchStoppedException e) {
             // Nothing is recorded, so the page is started again once the validator is running.
             log.info("Stopped part way through the page of a published scheme. Page: {}", page.getId());
@@ -161,16 +181,58 @@ public class PublishedPageReader {
             queue.fail(page, CheckProblem.VALIDATOR_FAILED, null);
             return;
         }
+        if (gone) {
+            queue.gone(page, fetch.getId());
+            return;
+        }
         if (fetch.getOutcome() != FetchOutcome.READ) {
             queue.fail(page, CheckProblem.of(fetch.getOutcome().code()), fetch.getId());
-        } else if (last == null || comparison == null) {
+            return;
+        }
+        if (last == null || comparison == null) {
             queue.finish(page, fetch.getId());
         } else {
             queue.finish(page, fetch.getId(), last.getId(), comparison);
             if (page.getResult() == PageResult.NO_CHANGE) {
-                recordUnchanged(page, LocalDate.ofInstant(fetch.getFetchedAt(), UNITED_KINGDOM));
+                recordUnchanged(page, day(fetch.getFetchedAt()));
             }
         }
+        if (hadGone) {
+            // It has come back, so a proposal to close its schemes for that reason should not wait until tomorrow.
+            closingDates.lookAgain();
+        }
+    }
+
+    // Only what the site itself says counts. If the name of the site cannot be looked up, there is no status, and the
+    // fault could be ours. A page that has always led to the home page has not gone.
+    private static boolean hasGone(String address, PageFetchEntity fetch, @Nullable PageFetchEntity last) {
+        if (fetch.getOutcome() == FetchOutcome.NOT_FOUND) {
+            return fetch.getStatusCode() != null;
+        }
+        if (fetch.getOutcome() != FetchOutcome.READ || last == null) {
+            return false;
+        }
+        URI asked = URI.create(address);
+        URI before = URI.create(requireNonNull(last.getFinalAddress()));
+        URI now = URI.create(requireNonNull(fetch.getFinalAddress()));
+        return isHomePage(now)
+                && !isHomePage(asked)
+                && !isHomePage(before)
+                && (isSameSite(now, asked) || isSameSite(now, before));
+    }
+
+    private static boolean isHomePage(URI address) {
+        return "/".equals(address.getRawPath()) && address.getRawQuery() == null;
+    }
+
+    // A page can move to the front of a site of its own, which is not the home page of the site it was on.
+    private static boolean isSameSite(URI one, URI other) {
+        return withoutWww(one).equals(withoutWww(other));
+    }
+
+    private static String withoutWww(URI address) {
+        String host = address.getHost();
+        return host.startsWith("www.") ? host.substring("www.".length()) : host;
     }
 
     // The result is already recorded here, so a failure loses only the day in the API. The next run sends a later one.

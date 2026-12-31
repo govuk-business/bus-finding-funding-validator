@@ -57,8 +57,9 @@ public class ProposedChangeResource {
     @Operation(
             operationId = "listProposedChanges",
             summary = "List the changes to published schemes that are waiting for review",
-            description = "The validator proposes one when a scheme's page has changed. Nothing changes a published "
-                    + "scheme until a person decides.\n\nRequires role " + Roles.READ,
+            description = "The validator proposes one when a scheme's page has changed or gone, or its closing date "
+                    + "has passed. Nothing changes a published scheme until a person decides.\n\nRequires role "
+                    + Roles.READ,
             responses = {
                 @ApiResponse(responseCode = "200", description = "The proposed changes. Empty if there are none."),
                 @ApiResponse(
@@ -77,7 +78,7 @@ public class ProposedChangeResource {
     @GetMapping("/{id}")
     @Operation(
             operationId = "getProposedChange",
-            summary = "See a proposed change, with what is published and what the page says now",
+            summary = "See a proposed change, with why it was proposed and what the page says now",
             description = "Requires role " + Roles.READ,
             responses = {
                 @ApiResponse(responseCode = "200", description = "The proposed change."),
@@ -162,7 +163,8 @@ public class ProposedChangeResource {
     @Operation(
             operationId = "rejectProposedChange",
             summary = "Record that a person has rejected a proposed change, and why",
-            description = "It does not come back unless the page changes again. The published scheme stays as it is."
+            description = "It does not come back unless the page changes again, or is read and goes again, or another "
+                    + "closing date passes. The published scheme stays as it is."
                     + "\n\nRequires role " + Roles.WRITE,
             responses = {
                 @ApiResponse(responseCode = "204", description = "It is rejected."),
